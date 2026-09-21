@@ -109,6 +109,7 @@ from src.providers.weworkremotely import WeWorkRemotelyProvider
 from src.providers.adzuna import AdzunaProvider
 from src.providers.himalayas import HimalayasProvider
 from src.providers.jobicy import JobicyProvider
+from src.providers.web_search import WebSearchProvider
 
 register(RemotiveProvider())
 register(RemoteOKProvider())
@@ -118,3 +119,4 @@ register(WeWorkRemotelyProvider())
 register(AdzunaProvider())
 register(HimalayasProvider())
 register(JobicyProvider())
+register(WebSearchProvider())
