@@ -66,6 +66,25 @@ runtime:
   archive_after_days: 14               # Hide aggregator jobs after this many days, following a complete refresh
                                        # Older jobs without a recorded source get at least 90 days
 
+# ── Job Provider config ─────────────────────────────────────────────
+providers:
+  # Web Search: runs your Search Queries through Firecrawl search. Needs FIRECRAWL_API_KEY
+  # in .env, and every run spends Firecrawl credits. The CLI runs it only with
+  # --source web_search; `enabled` pre-selects it in the web pipeline dialog.
+  # For now only results that link to one posting on a supported ATS (Greenhouse, Lever,
+  # Ashby, Workable, SmartRecruiters, BambooHR, Workday) become jobs. Queries aimed at
+  # LinkedIn, Indeed or other job boards spend credits and find nothing yet.
+  web_search:
+    enabled: false               # true = pre-select in the pipeline dialog
+    recency: week                # day | week | month
+    max_results_per_query: 10    # results requested from Firecrawl per query
+    max_results_per_run: 50      # postings fetched per run, across all queries
+    queries:
+      # Restricted to one ATS with site:
+      - 'site:jobs.ashbyhq.com "senior python" remote'
+      # Open keywords: finds postings at companies you haven't listed
+      - '"staff engineer" fintech Berlin'
+
 # ── Output config ───────────────────────────────────────────────────
 output:
   terminal: true

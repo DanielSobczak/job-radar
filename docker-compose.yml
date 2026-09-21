@@ -15,6 +15,7 @@ services:
       JOB_RADAR_LOG_FILE: ${JOB_RADAR_LOG_FILE-/app/logs/job-radar.log}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
       PROFILES_DIR: /app/profiles
       DATA_DIR: /app/data
       PYTHONUNBUFFERED: "1"

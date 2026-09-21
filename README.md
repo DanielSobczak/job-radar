@@ -144,6 +144,7 @@ Job Radar is highly configurable to match your specific career goals.
 | `JOB_RADAR_LOG_FILE` | No | Path of the rotating debug log (LLM calls and scoring; LLM responses are logged only as a short excerpt and their length). Defaults to `logs/job-radar.log` in the project; set it to an empty value to turn the file off. |
 | `ADZUNA_APP_ID` | No | Required only if you enable the Adzuna provider. Create an account at [developer.adzuna.com](https://developer.adzuna.com/) to get it. Adzuna allows personal research use; see [their terms](https://developer.adzuna.com/docs/terms_of_service). |
 | `ADZUNA_APP_KEY` | No | Required only if you enable the Adzuna provider. Adzuna issues this alongside your app ID. |
+| `FIRECRAWL_API_KEY` | No | Required only for the Web Search provider. Get one at [firecrawl.dev](https://www.firecrawl.dev/). Every Web Search run spends Firecrawl search credits. Without it, the Web Search card in the pipeline dialog is disabled. |
 
 **Model precedence** (highest first): profile `search_config.yaml` `scoring.model` (scoring only) → Settings page override → env variable above → built-in default for the LLM Provider. API keys are read only from the environment and are never returned by the API.
 
@@ -177,6 +178,7 @@ Registered providers currently include:
 -   `adzuna`
 -   `himalayas`
 -   `jobicy`
+-   `web_search` (opt-in, see below)
 
 CLI examples:
 
@@ -189,6 +191,32 @@ CLI examples:
 
 # Single-provider validation
 .venv/bin/python -m src.main --source arbeitnow --dry-run -v
+```
+
+#### 🔎 Web Search
+
+The `web_search` provider runs your own **Search Queries** through [Firecrawl](https://www.firecrawl.dev/) search, the way you would search Google yourself. A Search Query is a plain search string: open keywords (`"staff engineer" fintech Berlin`) find postings at companies you haven't listed, and `site:` restricts a query to one site (`site:jobs.ashbyhq.com "senior python" remote`).
+
+Add your queries to the profile's `search_config.yaml` (see `profiles/example/search_config.yaml`):
+
+```yaml
+providers:
+  web_search:
+    enabled: false              # true = pre-select it in the web pipeline dialog
+    recency: week               # day | week | month
+    max_results_per_query: 10
+    max_results_per_run: 50
+    queries:
+      - 'site:jobs.ashbyhq.com "senior python" remote'
+      - '"staff engineer" fintech Berlin'
+```
+
+-   **Opt-in:** every run spends Firecrawl credits, so the CLI runs Web Search only when you name it (`--source web_search`), and the pipeline dialog pre-selects it only when `enabled: true`. It needs `FIRECRAWL_API_KEY`. Without the key the dialog shows the card disabled.
+-   **Caps:** `max_results_per_query` is the number of results requested from Firecrawl for each query. `max_results_per_run` caps how many postings are fetched per run, across all queries. `recency` keeps only results from the past day, week (the default) or month.
+-   **Supported ATS only, for now:** only results that link to a single posting on a supported ATS (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, BambooHR, Workday) become jobs. Each one is fetched from its ATS with a full description and merges with the same posting found by other providers. `site:linkedin.com`, Indeed, other job boards, listing pages and blog posts yield nothing yet but still spend credits. The run log shows results, resolved, new and dropped counts for each query, and warns when a query returned results but none of them resolved.
+
+```bash
+.venv/bin/python -m src.main --source web_search --dry-run -v
 ```
 
 To grow `companies.yaml` from an external JSON dataset:

@@ -554,6 +554,8 @@ The wizard's `POST /api/wizard/analyze-cv` returns `503` with an `AI not configu
 
 Returns available job source providers for the run dialog.
 
+Query: `profile` (default `default`). Each provider has `unavailable_reason` (a short hint such as `"Set FIRECRAWL_API_KEY"`, or `null`) and `selected_by_default` (from the profile's `search_config.yaml`; Web Search is `true` only when `providers.web_search.enabled` is `true`).
+
 ### `POST /api/pipeline/run`
 
 Starts the pipeline.

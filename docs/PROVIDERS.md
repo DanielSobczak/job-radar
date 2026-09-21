@@ -39,7 +39,11 @@ class ProviderInfo:
     display_name: str
     description: str
     shows_aggregator_badge: bool = False
+    unavailable_reason: Optional[str] = None  # e.g. "Set FIRECRAWL_API_KEY"
+    selected_by_default: bool = True          # pre-selected in the pipeline dialog
 ```
+
+A provider can optionally define `unavailable_reason()` (return a short hint when it can't run, e.g. a missing API key; the pipeline dialog shows its card disabled with that hint and never selects it) and `selected_by_default(config)` (return `False` to leave it unselected in the pipeline dialog unless the profile opts in).
 
 ### `JobProvider`
 
@@ -82,8 +86,32 @@ Current registry order:
 | `ArbeitnowProvider` | `arbeitnow` | Arbeitnow API |
 | `WeWorkRemotelyProvider` | `weworkremotely` | We Work Remotely feed |
 | `AdzunaProvider` | `adzuna` | Adzuna API (requires keys) |
+| `HimalayasProvider` | `himalayas` | Himalayas public API |
+| `JobicyProvider` | `jobicy` | Jobicy public API |
+| `WebSearchProvider` | `web_search` | Firecrawl search over the profile's Search Queries (opt-in, requires key) |
 
 Providers appear in the web UI in this registration order.
+
+### Web Search (`web_search`)
+
+Runs the candidate's **Search Queries** through Firecrawl's search API (`POST /v2/search`, search only, never scrape) and turns the results into jobs. Configured in `search_config.yaml`:
+
+```yaml
+providers:
+  web_search:
+    enabled: false              # pre-select in the pipeline dialog
+    recency: week               # day | week | month -> Firecrawl tbs qdr:d / qdr:w / qdr:m
+    max_results_per_query: 10   # Firecrawl limit per query (max 100)
+    max_results_per_run: 50     # postings fetched per run, across all queries
+    queries:
+      - 'site:jobs.ashbyhq.com "senior python" remote'
+      - '"staff engineer" fintech Berlin'
+```
+
+- **Opt-in:** it runs only when named in `--source`, and the pipeline dialog pre-selects it only when `enabled: true`. It needs `FIRECRAWL_API_KEY` (env only). Without the key, `fetch_jobs()` logs once and returns `[]`, and `unavailable_reason()` returns "Set FIRECRAWL_API_KEY".
+- **Result to job:** each result URL goes through `resolve_job_ref`. Only single postings on a platform in `SINGLE_JOB_FETCHERS` are kept. Kept refs are deduplicated across queries on `(platform, company_slug, job_id)`, capped at `max_results_per_run`, and fetched with `fetch_supported_job`, so every job keeps its real ATS identity and merges with the same posting found by other providers.
+- **Dropped for now:** LinkedIn, Indeed and other non-ATS job boards, listing pages (e.g. `jobs.ashbyhq.com/<company>`) and anything else that isn't a single ATS posting. A `site:linkedin.com` query spends credits and yields nothing.
+- **Logging and failures:** one log line per query (results, resolved, new, dropped), plus a warning when a query had results but none resolved. A failing query is skipped. An out-of-credits response (HTTP 402) stops the remaining queries and keeps the jobs found so far.
 
 ---
 
@@ -203,7 +231,7 @@ register(MyProvider())
 
 ## API Endpoint
 
-`GET /api/pipeline/providers` returns all registered providers in registration order:
+`GET /api/pipeline/providers?profile=<name>` returns all registered providers in registration order. `selected_by_default` follows that profile's `search_config.yaml` (default profile: `default`):
 
 ```json
 [
@@ -211,13 +239,17 @@ register(MyProvider())
     "name": "aggregator",
     "display_name": "Global Aggregator",
     "description": "Broad market remote scan",
-    "shows_aggregator_badge": true
+    "shows_aggregator_badge": true,
+    "unavailable_reason": null,
+    "selected_by_default": true
   },
   {
     "name": "local",
     "display_name": "Tracked Companies",
     "description": "Direct ATS fetch from companies.yaml",
-    "shows_aggregator_badge": false
+    "shows_aggregator_badge": false,
+    "unavailable_reason": null,
+    "selected_by_default": true
   }
 ]
 ```

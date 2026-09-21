@@ -1,0 +1,30 @@
+from pathlib import Path
+
+import yaml
+
+from src.providers.web_search import WebSearchProvider, _runtime_settings
+
+EXAMPLE_CONFIG = Path(__file__).resolve().parent.parent / "profiles" / "example" / "search_config.yaml"
+
+
+def _load_example_config() -> dict:
+    return yaml.safe_load(EXAMPLE_CONFIG.read_text(encoding="utf-8"))
+
+
+def test_example_config_ships_web_search_disabled():
+    config = _load_example_config()
+
+    assert config["providers"]["web_search"]["enabled"] is False
+    assert WebSearchProvider().selected_by_default(config) is False
+
+
+def test_example_config_web_search_block_has_ats_and_open_queries():
+    config = _load_example_config()
+
+    queries, recency, per_query, per_run = _runtime_settings(config)
+
+    assert any(q.startswith("site:") for q in queries)
+    assert any("site:" not in q for q in queries)
+    assert recency == "week"
+    assert per_query == 10
+    assert per_run == 50

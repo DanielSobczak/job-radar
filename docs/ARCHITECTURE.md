@@ -175,6 +175,7 @@ Current built-ins include:
 - `adzuna`
 - `himalayas`
 - `jobicy`
+- `web_search` (opt-in; Firecrawl search over the profile's Search Queries)
 
 ### Hydration
 
