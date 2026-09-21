@@ -20,10 +20,13 @@ const RECENCY_OPTIONS: { value: Recency; label: string }[] = [
   { value: 'month', label: 'Past month' },
 ]
 
-const CAPS: { key: 'max_results_per_query' | 'max_results_per_run' | 'max_scrapes_per_run'; label: string; hint: string; min: number }[] = [
+type CapKey = 'max_results_per_query' | 'max_results_per_run' | 'max_scrapes_per_run' | 'max_listings_per_run'
+
+const CAPS: { key: CapKey; label: string; hint: string; min: number }[] = [
   { key: 'max_results_per_query', label: 'Results per query', hint: 'Search results requested per Search Query (max 100).', min: 1 },
   { key: 'max_results_per_run', label: 'ATS postings per run', hint: 'Cap on ATS postings fetched across all queries.', min: 1 },
   { key: 'max_scrapes_per_run', label: 'Page scrapes per run', hint: 'Cap on non-ATS pages scraped (Firecrawl credits). 0 turns scraping off.', min: 0 },
+  { key: 'max_listings_per_run', label: 'Company boards per run', hint: 'Cap on company boards expanded from listing pages (no Firecrawl credits). 0 turns expansion off.', min: 0 },
 ]
 
 function errorDetail(error: unknown, fallback: string): string {
@@ -69,6 +72,7 @@ export function WebSearchSettings({ onSaved }: { onSaved?: () => void }) {
           max_results_per_query: settings.max_results_per_query,
           max_results_per_run: settings.max_results_per_run,
           max_scrapes_per_run: settings.max_scrapes_per_run,
+          max_listings_per_run: settings.max_listings_per_run,
           queries,
         },
       })

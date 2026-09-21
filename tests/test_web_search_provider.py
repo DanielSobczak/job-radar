@@ -7,7 +7,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from src.providers import PROVIDER_REGISTRY, ProviderContext
+from src.models import RawJob
+from src.providers import PROVIDER_REGISTRY, ProviderContext, local_ats
 from src.providers.web_search import WebSearchProvider
 from src.main import build_parser
 
@@ -50,6 +51,9 @@ class FakeWeb:
         self.search_results: dict[str, list[str]] = search_results or {}
         self.search_status: dict[str, int] = search_status or {}
         self.ats: dict[str, dict] = ats or {}
+        self.html: dict[str, str] = {}
+        self.boards: dict[tuple[str, str], list[str]] = {}
+        self.board_calls: list[tuple[str, str, str]] = []
         self.pages: dict[str, str] = {}
         self.scrape_status: dict[str, int] = {}
         self.search_bodies: list[dict] = []
@@ -86,6 +90,8 @@ class FakeWeb:
             return httpx.Response(200, json={"success": True, "data": {"rawHtml": html or "", "metadata": metadata}})
 
         self.ats_requests.append(url.split("?")[0])
+        if url in self.html:
+            return httpx.Response(200, text=self.html[url], headers={"content-type": "text/html"})
         for prefix, payload in self.ats.items():
             if url.startswith(prefix):
                 return httpx.Response(200, json=payload)
@@ -104,12 +110,39 @@ def fake_web(monkeypatch):
 
     monkeypatch.setattr(httpx, "AsyncClient", client_factory)
     monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-test")
+    for platform in local_ats.FETCHERS:
+        monkeypatch.setitem(local_ats.FETCHERS, platform, _fake_board_fetcher(web, platform))
     return web
 
 
-def _ctx(**settings) -> ProviderContext:
+def _fake_board_fetcher(web: FakeWeb, platform: str):
+    """Stands in for a bulk ATS fetcher: serves the job ids listed in web.boards."""
+
+    async def fetch(session, sem, company):
+        slug = company["slug"]
+        web.board_calls.append((platform, slug, company.get("name", slug)))
+        return [
+            RawJob(
+                ats_platform=platform,
+                company_slug=slug,
+                company_name=company.get("name", slug),
+                job_id=job_id,
+                title=f"Board role {job_id}",
+                location="Remote",
+                url=f"https://example.com/{platform}/{slug}/{job_id}",
+                description="From the company board.",
+                posted_at=None,
+                fetched_at="2026-09-21T00:00:00Z",
+            )
+            for job_id in web.boards.get((platform, slug), [])
+        ]
+
+    return fetch
+
+
+def _ctx(companies=None, **settings) -> ProviderContext:
     return ProviderContext(
-        companies={},
+        companies=companies or {},
         profile_dir=Path("."),
         config={"providers": {"web_search": settings}},
     )
@@ -157,7 +190,7 @@ def test_ats_result_is_fetched_under_real_ats_identity(fake_web):
     assert [(j.ats_platform, j.company_slug, j.job_id) for j in jobs] == [("greenhouse", "acme", "123")]
     assert jobs[0].title == "Senior Python Engineer"
     assert "Build the platform" in jobs[0].description
-    # Non-ATS and listing-page results never trigger an ATS fetch.
+    # Non-ATS and listing-page results never trigger a single-job ATS fetch.
     assert fake_web.ats_requests == ["https://boards-api.greenhouse.io/v1/boards/acme/jobs/123"]
 
 
@@ -201,7 +234,7 @@ def test_per_run_cap_limits_fetches_and_stops_searching(fake_web):
         f"https://boards-api.greenhouse.io/v1/boards/acme/jobs/{i}": _greenhouse_payload(str(i)) for i in range(1, 6)
     }
 
-    jobs = _run(_ctx(queries=["a", "b", "c"], max_results_per_run=3, max_scrapes_per_run=0))
+    jobs = _run(_ctx(queries=["a", "b", "c"], max_results_per_run=3, max_scrapes_per_run=0, max_listings_per_run=0))
 
     assert sorted(j.job_id for j in jobs) == ["1", "2", "3"]
     assert [b["query"] for b in fake_web.search_bodies] == ["a", "b"]
@@ -269,7 +302,7 @@ def test_logs_per_query_stats(fake_web, caplog):
     with caplog.at_level(logging.INFO):
         _run(_ctx(queries=["q"]))
 
-    assert "results=4 resolved=2 fetched=1 scraped=1 extracted=1 dropped=1" in caplog.text
+    assert "results=4 resolved=2 fetched=1 scraped=1 extracted=1 listings=0 listed=0 dropped=1" in caplog.text
 
 
 def test_no_queries_returns_empty_without_calls(fake_web):
@@ -278,25 +311,165 @@ def test_no_queries_returns_empty_without_calls(fake_web):
 
 
 @pytest.mark.parametrize(
-    "listing_url",
+    ("listing_url", "board"),
     [
-        "https://acme.bamboohr.com/careers",
-        "https://acme.wd5.myworkdayjobs.com/en-US/External",
-        "https://jobs.ashbyhq.com/Acme",
-        "https://jobs.smartrecruiters.com/Acme",
+        ("https://acme.bamboohr.com/careers", ("bamboohr", "acme")),
+        ("https://jobs.ashbyhq.com/Acme", ("ashby", "acme")),
+        ("https://jobs.smartrecruiters.com/Acme", ("smartrecruiters", "acme")),
+        ("https://boards.greenhouse.io/acme", ("greenhouse", "acme")),
+        ("https://jobs.lever.co/acme", ("lever", "acme")),
+        ("https://apply.workable.com/acme/", ("workable", "acme")),
     ],
 )
-def test_listing_pages_are_dropped_without_fetching_or_using_the_run_cap(fake_web, listing_url):
+def test_ats_listing_page_expands_into_the_company_board_without_using_the_run_cap(fake_web, listing_url, board):
     fake_web.search_results = {
         "listings": [listing_url],
-        "postings": ["https://boards.greenhouse.io/acme/jobs/1"],
+        "postings": ["https://boards.greenhouse.io/other/jobs/1"],
     }
-    fake_web.ats = {"https://boards-api.greenhouse.io/v1/boards/acme/jobs/1": _greenhouse_payload("1")}
+    fake_web.boards = {board: ["b1", "b2"]}
+    fake_web.ats = {"https://boards-api.greenhouse.io/v1/boards/other/jobs/1": _greenhouse_payload("1")}
 
     jobs = _run(_ctx(queries=["listings", "postings"], max_results_per_run=1))
 
+    assert sorted((j.ats_platform, j.company_slug, j.job_id) for j in jobs) == sorted(
+        [(*board, "b1"), (*board, "b2"), ("greenhouse", "other", "1")]
+    )
+    assert [call[:2] for call in fake_web.board_calls] == [board]
+    assert fake_web.ats_requests == ["https://boards-api.greenhouse.io/v1/boards/other/jobs/1"]
+    assert fake_web.scrape_bodies == []
+
+
+def test_workday_listing_page_is_dropped(fake_web):
+    fake_web.search_results = {"q": ["https://acme.wd5.myworkdayjobs.com/en-US/External"]}
+
+    assert _run(_ctx(queries=["q"])) == []
+    assert fake_web.board_calls == []
+    assert fake_web.ats_requests == []
+
+
+def test_careers_index_is_expanded_through_the_ats_it_embeds(fake_web):
+    url = "https://acme.com/careers"
+    fake_web.search_results = {"q": [url]}
+    fake_web.html = {url: '<iframe src="https://boards.greenhouse.io/embed/job_board?for=acmeinc"></iframe>'}
+    fake_web.boards = {("greenhouse", "acmeinc"): ["7"]}
+
+    jobs = _run(_ctx(queries=["q"]))
+
+    assert [(j.ats_platform, j.company_slug, j.job_id) for j in jobs] == [("greenhouse", "acmeinc", "7")]
+    assert fake_web.scrape_bodies == []
+
+
+def test_aggregator_jobs_page_linking_to_other_companies_boards_is_not_expanded(fake_web):
+    url = "https://wellfound.com/jobs"
+    fake_web.search_results = {"q": [url]}
+    fake_web.html = {url: '<a href="https://jobs.lever.co/foo">Foo</a><a href="https://jobs.lever.co/bar">Bar</a>'}
+    fake_web.boards = {("lever", "foo"): ["1"]}
+
+    assert _run(_ctx(queries=["q"])) == []
+    assert fake_web.board_calls == []
+
+
+def test_careers_index_board_with_an_unrelated_slug_is_expanded_when_listed_in_companies_yaml(fake_web):
+    url = "https://acme.com/careers"
+    fake_web.search_results = {"q": [url]}
+    fake_web.html = {url: '<a href="https://jobs.lever.co/brandco">Open roles</a>'}
+    fake_web.boards = {("lever", "brandco"): ["1"]}
+
+    jobs = _run(_ctx(companies={"lever": [{"slug": "brandco", "name": "Brand Co"}]}, queries=["q"]))
+
+    assert [j.company_slug for j in jobs] == ["brandco"]
+
+
+def test_careers_index_without_a_known_ats_is_dropped_unscraped(fake_web):
+    url = "https://acme.com/jobs"
+    fake_web.search_results = {"q": [url]}
+    fake_web.html = {url: "<html><a href='/jobs/1'>Engineer</a></html>"}
+
+    assert _run(_ctx(queries=["q"])) == []
+    assert fake_web.board_calls == []
+    assert fake_web.scrape_bodies == []
+
+
+def test_listing_cap_limits_boards_across_queries_and_stops_listing_only_queries(fake_web):
+    fake_web.search_results = {
+        "a": ["https://jobs.ashbyhq.com/one"],
+        "b": ["https://jobs.ashbyhq.com/two"],
+        "c": ["https://jobs.ashbyhq.com/three"],
+    }
+    fake_web.boards = {("ashby", slug): ["1"] for slug in ("one", "two", "three")}
+
+    jobs = _run(_ctx(queries=["a", "b", "c"], max_listings_per_run=1))
+
+    assert [(j.company_slug, j.job_id) for j in jobs] == [("one", "1")]
+    assert [call[:2] for call in fake_web.board_calls] == [("ashby", "one")]
+    assert [b["query"] for b in fake_web.search_bodies] == ["a", "b"]
+
+
+def test_zero_listing_cap_turns_expansion_off_without_detection_requests(fake_web):
+    fake_web.search_results = {"q": ["https://jobs.ashbyhq.com/one", "https://acme.com/careers"]}
+    fake_web.boards = {("ashby", "one"): ["1"]}
+
+    assert _run(_ctx(queries=["q"], max_listings_per_run=0)) == []
+    assert fake_web.board_calls == []
+    assert fake_web.ats_requests == []
+
+
+def test_same_board_found_twice_is_fetched_once(fake_web):
+    fake_web.search_results = {
+        "a": ["https://jobs.ashbyhq.com/acme"],
+        "b": ["https://jobs.ashbyhq.com/acme?departmentId=eng", "https://acme.com/careers"],
+    }
+    fake_web.html = {"https://acme.com/careers": '<a href="https://jobs.ashbyhq.com/acme">Open roles</a>'}
+    fake_web.boards = {("ashby", "acme"): ["1"]}
+
+    jobs = _run(_ctx(queries=["a", "b"]))
+
+    assert len(jobs) == 1
+    assert len(fake_web.board_calls) == 1
+
+
+def test_posting_found_singly_and_on_an_expanded_board_is_returned_once(fake_web):
+    fake_web.search_results = {
+        "a": ["https://boards.greenhouse.io/acme/jobs/1"],
+        "b": ["https://boards.greenhouse.io/acme"],
+    }
+    fake_web.ats = {"https://boards-api.greenhouse.io/v1/boards/acme/jobs/1": _greenhouse_payload("1")}
+    fake_web.boards = {("greenhouse", "acme"): ["1", "2"]}
+
+    jobs = _run(_ctx(queries=["a", "b"]))
+
+    assert sorted(j.job_id for j in jobs) == ["1", "2"]
+    # The single-job fetch, with its full description, wins over the board copy.
+    assert next(j for j in jobs if j.job_id == "1").title == "Senior Python Engineer"
+
+
+def test_posting_already_listed_on_an_earlier_board_is_not_fetched_again(fake_web):
+    fake_web.search_results = {
+        "a": ["https://boards.greenhouse.io/acme"],
+        "b": ["https://boards.greenhouse.io/acme/jobs/1"],
+    }
+    fake_web.boards = {("greenhouse", "acme"): ["1"]}
+
+    jobs = _run(_ctx(queries=["a", "b"]))
+
     assert [j.job_id for j in jobs] == ["1"]
-    assert fake_web.ats_requests == ["https://boards-api.greenhouse.io/v1/boards/acme/jobs/1"]
+    assert fake_web.ats_requests == []
+
+
+def test_expanded_board_uses_companies_yaml_entry_and_hints_at_unlisted_ones(fake_web, caplog):
+    fake_web.search_results = {"q": ["https://jobs.ashbyhq.com/listed", "https://jobs.ashbyhq.com/newco"]}
+    fake_web.boards = {("ashby", "listed"): ["1"], ("ashby", "newco"): ["2", "3"]}
+    companies = {"ashby": [{"slug": "listed", "name": "Listed Inc"}]}
+
+    with caplog.at_level(logging.INFO):
+        jobs = _run(_ctx(companies=companies, queries=["q"]))
+
+    assert sorted(fake_web.board_calls) == [("ashby", "listed", "Listed Inc"), ("ashby", "newco", "Newco")]
+    assert len(jobs) == 3
+    hints = [r.getMessage() for r in caplog.records if "companies.yaml" in r.getMessage()]
+    assert len(hints) == 1 and "newco" in hints[0]
+    assert "listings=2 listed=3" in caplog.text
+    assert "unsupported site" not in caplog.text
 
 
 def test_progress_reaches_total_when_queries_fail_or_stop_early(fake_web):

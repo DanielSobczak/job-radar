@@ -498,6 +498,7 @@ class WebSearchSettings(BaseModel):
     max_results_per_query: int = Field(10, ge=1, le=FIRECRAWL_MAX_LIMIT)
     max_results_per_run: int = Field(50, ge=1)
     max_scrapes_per_run: int = Field(10, ge=0)
+    max_listings_per_run: int = Field(5, ge=0)
     queries: list[str] = []
 
     @field_validator("queries")

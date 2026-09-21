@@ -2419,6 +2419,11 @@ export interface components {
              */
             max_scrapes_per_run: number;
             /**
+             * Max Listings Per Run
+             * @default 5
+             */
+            max_listings_per_run: number;
+            /**
              * Queries
              * @default []
              */
@@ -2452,6 +2457,11 @@ export interface components {
              * @default 10
              */
             max_scrapes_per_run: number;
+            /**
+             * Max Listings Per Run
+             * @default 5
+             */
+            max_listings_per_run: number;
             /**
              * Queries
              * @default []

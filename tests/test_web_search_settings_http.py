@@ -19,6 +19,7 @@ providers:
     max_results_per_query: 5
     max_results_per_run: 20
     max_scrapes_per_run: 0
+    max_listings_per_run: 2
     queries:
       - 'site:jobs.ashbyhq.com "senior python"'
 """
@@ -29,6 +30,7 @@ SETTINGS = {
     "max_results_per_query": 7,
     "max_results_per_run": 30,
     "max_scrapes_per_run": 4,
+    "max_listings_per_run": 0,
     "queries": ['"staff engineer" fintech Berlin', "site:linkedin.com/jobs python"],
 }
 
@@ -57,6 +59,7 @@ def test_get_returns_defaults_when_profile_has_no_web_search_block(monkeypatch, 
         "max_results_per_query": 10,
         "max_results_per_run": 50,
         "max_scrapes_per_run": 10,
+        "max_listings_per_run": 5,
         "queries": [],
         "unavailable_reason": "Set FIRECRAWL_API_KEY",
     }
@@ -75,6 +78,7 @@ def test_get_reflects_the_profile_config_and_key_presence(monkeypatch, tmp_path)
         "max_results_per_query": 5,
         "max_results_per_run": 20,
         "max_scrapes_per_run": 0,
+        "max_listings_per_run": 2,
         "queries": ['site:jobs.ashbyhq.com "senior python"'],
         "unavailable_reason": None,
     }
@@ -128,6 +132,7 @@ def test_put_rejects_invalid_settings_without_writing(monkeypatch, tmp_path):
         {"max_results_per_query": 101},
         {"max_results_per_run": 0},
         {"max_scrapes_per_run": -1},
+        {"max_listings_per_run": -1},
     ]
 
     with TestClient(app) as client:

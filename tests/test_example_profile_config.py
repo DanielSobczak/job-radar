@@ -29,3 +29,4 @@ def test_example_config_web_search_block_has_ats_and_open_queries():
     assert settings.per_query == 10
     assert settings.per_run == 50
     assert settings.scrapes_per_run == 10
+    assert settings.listings_per_run == 5

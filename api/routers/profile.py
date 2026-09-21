@@ -81,6 +81,7 @@ def _web_search_response(config: dict) -> WebSearchSettingsResponse:
         max_results_per_query=settings.per_query,
         max_results_per_run=settings.per_run,
         max_scrapes_per_run=settings.scrapes_per_run,
+        max_listings_per_run=settings.listings_per_run,
         queries=settings.queries,
         unavailable_reason=provider.unavailable_reason(),
     )

@@ -44,6 +44,7 @@ const DEMO_WEB_SEARCH_SETTINGS: WebSearchSettingsResponse = {
   max_results_per_query: 10,
   max_results_per_run: 50,
   max_scrapes_per_run: 10,
+  max_listings_per_run: 5,
   queries: ['site:jobs.ashbyhq.com "senior python" remote', '"staff engineer" fintech Berlin'],
   unavailable_reason: 'Set FIRECRAWL_API_KEY',
 }

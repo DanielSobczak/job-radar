@@ -85,6 +85,35 @@ def posting_page(url: str) -> PostingPage | None:
     return PostingPage(url, site, _url_hash(host, path, params))
 
 
+def is_careers_index(url: str) -> bool:
+    """True when the URL looks like a company careers index (acme.com/careers), which lists postings."""
+    parsed = urlparse(url)
+    host = parsed.netloc.lower().split(":")[0]
+    if host == "linkedin.com" or host.endswith(".linkedin.com") or re.search(r"(^|\.)indeed\.[a-z.]+$", host):
+        return False
+    site = _registrable_domain(host)
+    if not site or site in _NON_POSTING_HOSTS or _identifying_params(parsed.query):
+        return False
+    segments = [segment.lower() for segment in parsed.path.split("/") if segment]
+    if "search" in segments or _EDITORIAL_SEGMENTS & set(segments):
+        return False
+    if not segments:
+        # careers.acme.com/ or jobs.acme.com/
+        return host.split(".")[0] in {"careers", "jobs"}
+    return segments[-1] in _LISTING_SEGMENTS
+
+
+def board_matches_site(url: str, company_slug: str) -> bool:
+    """True when an ATS board slug plausibly belongs to the page's site (acme.com -> acme, acmeinc).
+
+    Guards careers-index expansion: a job aggregator's /jobs page links to many companies' boards.
+    """
+    host = urlparse(url).netloc.lower().split(":")[0]
+    name = re.sub(r"[^a-z0-9]", "", _registrable_domain(host).split(".")[0])
+    slug = re.sub(r"[^a-z0-9]", "", company_slug.lower())
+    return bool(name and slug) and (name in slug or slug in name)
+
+
 def _registrable_domain(host: str) -> str:
     """Best-effort registrable domain: careers.acme.com -> acme.com, jobs.acme.co.uk -> acme.co.uk."""
     labels = [label for label in host.split(".") if label]

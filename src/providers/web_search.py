@@ -4,7 +4,9 @@ Results that point at a single posting on a supported ATS are fetched through th
 single-job ATS fetchers, so they keep their real ATS identity and merge with the same
 posting found by other Job Providers. Other single-posting pages (LinkedIn, Indeed,
 company careers pages) are scraped through Firecrawl and become jobs from their
-schema.org JobPosting data, under their site's identity.
+schema.org JobPosting data, under their site's identity. Listing pages on an ATS
+company board, and careers indexes whose ATS can be detected, are expanded into the
+company's whole board through the bulk ATS fetchers.
 """
 
 from __future__ import annotations
@@ -19,11 +21,19 @@ from urllib.parse import urlparse
 import certifi
 import httpx
 
+from src.ats_detect import detect_ats
 from src.job_resolver import ResolvedJobRef, resolve_job_ref
 from src.models import RawJob
-from src.providers.ats_resolvers import SINGLE_JOB_FETCHERS, fetch_supported_job
+from src.providers import local_ats
+from src.providers.ats_resolvers import SINGLE_JOB_FETCHERS, _humanize_slug, fetch_supported_job
 from src.providers.utils import slugify
-from src.providers.web_posting import PostingPage, posting_page, raw_job_from_page
+from src.providers.web_posting import (
+    PostingPage,
+    board_matches_site,
+    is_careers_index,
+    posting_page,
+    raw_job_from_page,
+)
 
 if TYPE_CHECKING:
     from src.providers import ProviderContext, ProgressCallback
@@ -41,6 +51,7 @@ DEFAULT_RECENCY = "week"
 DEFAULT_MAX_RESULTS_PER_QUERY = 10
 DEFAULT_MAX_RESULTS_PER_RUN = 50
 DEFAULT_MAX_SCRAPES_PER_RUN = 10
+DEFAULT_MAX_LISTINGS_PER_RUN = 5
 FETCH_CONCURRENCY = 5
 
 
@@ -77,6 +88,7 @@ class RuntimeSettings:
     per_query: int
     per_run: int
     scrapes_per_run: int
+    listings_per_run: int
 
 
 def runtime_settings(config: dict[str, Any]) -> RuntimeSettings:
@@ -97,7 +109,9 @@ def runtime_settings(config: dict[str, Any]) -> RuntimeSettings:
     per_run = _positive_int(settings.get("max_results_per_run"), DEFAULT_MAX_RESULTS_PER_RUN)
     # 0 is valid here: it turns scraping of non-ATS pages off.
     scrapes_per_run = _non_negative_int(settings.get("max_scrapes_per_run"), DEFAULT_MAX_SCRAPES_PER_RUN)
-    return RuntimeSettings(queries, recency, per_query, per_run, scrapes_per_run)
+    # 0 turns expansion of listing pages off.
+    listings_per_run = _non_negative_int(settings.get("max_listings_per_run"), DEFAULT_MAX_LISTINGS_PER_RUN)
+    return RuntimeSettings(queries, recency, per_query, per_run, scrapes_per_run, listings_per_run)
 
 
 def _is_single_posting(ref: ResolvedJobRef) -> bool:
@@ -112,6 +126,13 @@ def _is_single_posting(ref: ResolvedJobRef) -> bool:
     if ref.platform == "bamboohr":
         return ref.job_id.isdigit()
     return True
+
+
+def _board(ref: ResolvedJobRef) -> tuple[str, str] | None:
+    """The (platform, company_slug) of an ATS company board, when the result lists its postings."""
+    if ref.platform in local_ats.FETCHERS and ref.company_slug and not _is_single_posting(ref):
+        return (ref.platform, ref.company_slug)
+    return None
 
 
 def _result_urls(payload: Any) -> list[str]:
@@ -199,12 +220,69 @@ async def _scrape_one(
     return job
 
 
+def _company_entry(companies: dict[str, Any], platform: str, slug: str) -> dict[str, Any] | None:
+    entries = companies.get(platform) if isinstance(companies, dict) else None
+    for entry in entries if isinstance(entries, list) else []:
+        if isinstance(entry, dict) and str(entry.get("slug", "")).strip().lower() == slug:
+            return entry
+    return None
+
+
+async def _detect_board(
+    client: httpx.AsyncClient,
+    semaphore: asyncio.Semaphore,
+    url: str,
+    companies: dict[str, Any],
+) -> tuple[str, str] | None:
+    """The ATS company board behind a careers index, found with one plain GET (no credits)."""
+    async with semaphore:
+        try:
+            platform, slug = await detect_ats(url, client)
+        except Exception as exc:
+            logger.warning("Web Search: ATS detection failed for %s: %s", url, exc)
+            return None
+    if platform not in local_ats.FETCHERS or not slug:
+        return None
+    # detect_ats takes the first ATS link on the page; on a job aggregator that's some other company.
+    if not board_matches_site(url, slug) and _company_entry(companies, platform, slug) is None:
+        logger.info("Web Search: %s links to %s board %r, which doesn't look like its own; skipped", url, platform, slug)
+        return None
+    return (platform, slug)
+
+
+async def _fetch_boards(
+    boards: list[tuple[str, str]],
+    companies: dict[str, Any],
+    runtime_config: dict[str, Any],
+) -> list[RawJob]:
+    """Fetch every posting on each board, using its companies.yaml entry when it has one."""
+    if not boards:
+        return []
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for platform, slug in boards:
+        entry = _company_entry(companies, platform, slug)
+        if entry is None:
+            logger.info(
+                "Web Search: expanding %s board %r, which isn't in companies.yaml; "
+                "add it there to track it with Targeted Boards",
+                platform,
+                slug,
+            )
+            entry = {"slug": slug, "name": _humanize_slug(slug)}
+        grouped.setdefault(platform, []).append(entry)
+    try:
+        return await local_ats.collect_all(grouped, runtime_config=runtime_config)
+    except Exception as exc:
+        logger.warning("Web Search: board fetch failed for %s: %s", boards, exc)
+        return []
+
+
 class WebSearchProvider:
     name = "web_search"
     display_name = "Web Search"
     description = (
-        "Runs your Search Queries through Firecrawl, fetches matching ATS postings and scrapes "
-        "other posting pages. Requires FIRECRAWL_API_KEY."
+        "Runs your Search Queries through Firecrawl, fetches matching ATS postings and company "
+        "boards, and scrapes other posting pages. Requires FIRECRAWL_API_KEY."
     )
     shows_aggregator_badge = False
 
@@ -233,24 +311,46 @@ class WebSearchProvider:
             return []
 
         tbs = RECENCY_TBS[settings.recency]
+        runtime_config = config.get("runtime") if isinstance(config.get("runtime"), dict) else {}
         seen_refs: set[tuple[str, str, str]] = set()
         seen_pages: set[tuple[str, str]] = set()
+        seen_boards: set[tuple[str, str]] = set()
+        detected: dict[str, tuple[str, str] | None] = {}
+        # Identities already returned, so a posting found singly and on an expanded board is returned once.
+        seen_jobs: set[tuple[str, str, str]] = set()
         raw_jobs: list[RawJob] = []
         semaphore = asyncio.Semaphore(FETCH_CONCURRENCY)
 
         def caps_reached() -> bool:
-            return len(seen_refs) >= settings.per_run and len(seen_pages) >= settings.scrapes_per_run
+            return (
+                len(seen_refs) >= settings.per_run
+                and len(seen_pages) >= settings.scrapes_per_run
+                and len(seen_boards) >= settings.listings_per_run
+            )
+
+        def unseen(jobs: list[RawJob]) -> list[RawJob]:
+            kept: list[RawJob] = []
+            for job in jobs:
+                key = (job.ats_platform, job.company_slug, job.job_id)
+                if key not in seen_jobs:
+                    seen_jobs.add(key)
+                    kept.append(job)
+            return kept
 
         try:
-            async with httpx.AsyncClient(verify=certifi.where()) as client:
+            async with (
+                httpx.AsyncClient(verify=certifi.where()) as client,
+                httpx.AsyncClient(verify=certifi.where(), follow_redirects=True) as detect_client,
+            ):
                 for index, query in enumerate(queries, start=1):
                     remaining = len(queries) - index + 1
                     if caps_reached():
                         logger.info(
-                            "Web Search: max_results_per_run (%d) and max_scrapes_per_run (%d) reached; "
-                            "skipping %d remaining queries",
+                            "Web Search: max_results_per_run (%d), max_scrapes_per_run (%d) and "
+                            "max_listings_per_run (%d) reached; skipping %d remaining queries",
                             settings.per_run,
                             settings.scrapes_per_run,
+                            settings.listings_per_run,
                             remaining,
                         )
                         break
@@ -271,6 +371,15 @@ class WebSearchProvider:
                     refs = [resolve_job_ref(url) for url in urls]
                     resolved = [ref for ref in refs if _is_single_posting(ref)]
                     pages = [page for page in (posting_page(ref.url) for ref in refs if not ref.platform) if page]
+                    boards = [board for board in (_board(ref) for ref in refs) if board]
+                    careers = [ref.url for ref in refs if not ref.platform and is_careers_index(ref.url)]
+                    if settings.listings_per_run and len(seen_boards) < settings.listings_per_run:
+                        to_detect = [url for url in dict.fromkeys(careers) if url not in detected]
+                        found = await asyncio.gather(
+                            *(_detect_board(detect_client, semaphore, url, ctx.companies) for url in to_detect)
+                        )
+                        detected.update(zip(to_detect, found))
+                    boards += [board for board in (detected.get(url) for url in careers) if board]
 
                     # Counts only postings turned away by a full cap: duplicates and pages
                     # skipped because scraping is off (max_scrapes_per_run: 0) don't count.
@@ -279,7 +388,7 @@ class WebSearchProvider:
                     new_refs: list[ResolvedJobRef] = []
                     for ref in resolved:
                         key = (str(ref.platform), str(ref.company_slug), str(ref.job_id))
-                        if key in seen_refs:
+                        if key in seen_refs or key in seen_jobs:
                             continue
                         if len(seen_refs) >= settings.per_run:
                             cap_rejected = True
@@ -297,9 +406,19 @@ class WebSearchProvider:
                         seen_pages.add(page.key)
                         new_pages.append(page)
 
+                    new_boards: list[tuple[str, str]] = []
+                    for board in boards if settings.listings_per_run else []:
+                        if board in seen_boards:
+                            continue
+                        if len(seen_boards) >= settings.listings_per_run:
+                            cap_rejected = True
+                            continue
+                        seen_boards.add(board)
+                        new_boards.append(board)
+
                     # A query whose new postings all hit a full cap means later queries would only
                     # spend search credits too (e.g. ATS-only queries once max_results_per_run is full).
-                    saturated = cap_rejected and not new_refs and not new_pages
+                    saturated = cap_rejected and not new_refs and not new_pages and not new_boards
 
                     fetched = [
                         job
@@ -312,20 +431,27 @@ class WebSearchProvider:
                     )
                     extracted = [job for job in scrape_results if isinstance(job, RawJob)]
                     out_of_credits = any(isinstance(result, _OutOfCredits) for result in scrape_results)
+                    fetched = unseen(fetched)
+                    extracted = unseen(extracted)
+                    listed = unseen(await _fetch_boards(new_boards, ctx.companies, runtime_config))
                     raw_jobs.extend(fetched)
                     raw_jobs.extend(extracted)
+                    raw_jobs.extend(listed)
 
                     logger.info(
-                        "Web Search: query %r results=%d resolved=%d fetched=%d scraped=%d extracted=%d dropped=%d",
+                        "Web Search: query %r results=%d resolved=%d fetched=%d scraped=%d extracted=%d "
+                        "listings=%d listed=%d dropped=%d",
                         query,
                         len(urls),
                         len(resolved),
                         len(fetched),
                         len(new_pages),
                         len(extracted),
-                        len(urls) - len(resolved) - len(pages),
+                        len(boards),
+                        len(listed),
+                        len(urls) - len(resolved) - len(pages) - len(boards),
                     )
-                    if urls and not resolved and not extracted:
+                    if urls and not resolved and not extracted and not listed:
                         logger.warning(
                             "Web Search: query %r returned %d results but none resolved to a supported "
                             "ATS posting or a page with JobPosting data; it may target an unsupported site",
