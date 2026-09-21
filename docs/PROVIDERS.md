@@ -94,7 +94,7 @@ Providers appear in the web UI in this registration order.
 
 ### Web Search (`web_search`)
 
-Runs the candidate's **Search Queries** through Firecrawl's search API (`POST /v2/search`, search only, never scrape) and turns the results into jobs. Configured in `search_config.yaml`:
+Runs the candidate's **Search Queries** through Firecrawl's search API (`POST /v2/search`) and turns the results into jobs. Search results are never scraped inline; non-ATS posting pages are scraped one by one with `POST /v2/scrape`. Configured in `search_config.yaml`:
 
 ```yaml
 providers:
@@ -102,7 +102,8 @@ providers:
     enabled: false              # pre-select in the pipeline dialog
     recency: week               # day | week | month -> Firecrawl tbs qdr:d / qdr:w / qdr:m
     max_results_per_query: 10   # Firecrawl limit per query (max 100)
-    max_results_per_run: 50     # postings fetched per run, across all queries
+    max_results_per_run: 50     # ATS postings fetched per run, across all queries
+    max_scrapes_per_run: 10     # non-ATS pages scraped per run; 0 turns scraping off
     queries:
       - 'site:jobs.ashbyhq.com "senior python" remote'
       - '"staff engineer" fintech Berlin'
@@ -110,8 +111,9 @@ providers:
 
 - **Opt-in:** it runs only when named in `--source`, and the pipeline dialog pre-selects it only when `enabled: true`. It needs `FIRECRAWL_API_KEY` (env only). Without the key, `fetch_jobs()` logs once and returns `[]`, and `unavailable_reason()` returns "Set FIRECRAWL_API_KEY".
 - **Result to job:** each result URL goes through `resolve_job_ref`. Only single postings on a platform in `SINGLE_JOB_FETCHERS` are kept. Kept refs are deduplicated across queries on `(platform, company_slug, job_id)`, capped at `max_results_per_run`, and fetched with `fetch_supported_job`, so every job keeps its real ATS identity and merges with the same posting found by other providers.
-- **Dropped for now:** LinkedIn, Indeed and other non-ATS job boards, listing pages (e.g. `jobs.ashbyhq.com/<company>`) and anything else that isn't a single ATS posting. A `site:linkedin.com` query spends credits and yields nothing.
-- **Logging and failures:** one log line per query (results, resolved, new, dropped), plus a warning when a query had results but none resolved. A failing query is skipped. An out-of-credits response (HTTP 402) stops the remaining queries and keeps the jobs found so far.
+- **Non-ATS posting pages** (`src/providers/web_posting.py`): URLs that don't resolve to an ATS go through `posting_page()`, which keeps single postings and skips listing, search and social pages before any credit is spent. Kept pages are keyed by site identity: `ats_platform` is `linkedin`, `indeed` or the page's registrable domain; `job_id` is the LinkedIn `/jobs/view/…<id>`, the Indeed `jk`, or a 16-char hash of the URL without tracking params. Pages are deduplicated across queries on that key, capped at `max_scrapes_per_run`, and scraped with `formats: ["rawHtml"]` (default proxy). The schema.org `JobPosting` JSON-LD supplies title, company (`company_slug = slugify(hiringOrganization.name)`), description, location, `datePosted` and salary. A page without one is dropped. These jobs don't merge with the same posting on its ATS.
+- **Dropped:** ATS listing pages (e.g. `jobs.ashbyhq.com/<company>`), non-ATS search and listing pages, and anything else that isn't a single posting.
+- **Logging and failures:** one log line per query (results, resolved, fetched, scraped, extracted, dropped), plus a warning when a query had results but none became a job. A failing query or scrape is skipped. An out-of-credits response (HTTP 402) from search or scrape stops the remaining queries and keeps the jobs found so far.
 
 ---
 

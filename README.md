@@ -206,14 +206,18 @@ providers:
     recency: week               # day | week | month
     max_results_per_query: 10
     max_results_per_run: 50
+    max_scrapes_per_run: 10     # 0 = never scrape non-ATS pages
     queries:
       - 'site:jobs.ashbyhq.com "senior python" remote'
+      - 'site:linkedin.com/jobs/view "staff engineer" Berlin'
       - '"staff engineer" fintech Berlin'
 ```
 
 -   **Opt-in:** every run spends Firecrawl credits, so the CLI runs Web Search only when you name it (`--source web_search`), and the pipeline dialog pre-selects it only when `enabled: true`. It needs `FIRECRAWL_API_KEY`. Without the key the dialog shows the card disabled.
--   **Caps:** `max_results_per_query` is the number of results requested from Firecrawl for each query. `max_results_per_run` caps how many postings are fetched per run, across all queries. `recency` keeps only results from the past day, week (the default) or month.
--   **Supported ATS only, for now:** only results that link to a single posting on a supported ATS (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, BambooHR, Workday) become jobs. Each one is fetched from its ATS with a full description and merges with the same posting found by other providers. `site:linkedin.com`, Indeed, other job boards, listing pages and blog posts yield nothing yet but still spend credits. The run log shows results, resolved, new and dropped counts for each query, and warns when a query returned results but none of them resolved.
+-   **Caps:** `max_results_per_query` is the number of results requested from Firecrawl for each query. `max_results_per_run` caps how many ATS postings are fetched per run, across all queries. `max_scrapes_per_run` caps how many non-ATS pages are scraped per run (one Firecrawl scrape credit each); set it to `0` to turn scraping off. `recency` keeps only results from the past day, week (the default) or month.
+-   **ATS postings:** results that link to a single posting on a supported ATS (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, BambooHR, Workday) are fetched from the ATS with a full description, and merge with the same posting found by other providers.
+-   **Other posting pages:** LinkedIn job pages, Indeed job pages and company careers pages are scraped through Firecrawl and become jobs from the schema.org `JobPosting` data most of them embed for Google Jobs. They show up under their site (`linkedin`, `indeed`, or the careers site's domain) and don't merge with the same posting on its ATS. Search and listing pages (LinkedIn job searches, Indeed `/jobs?q=`, careers indexes) blog, news and dated article pages, and social sites are skipped before scraping. Pages that block the scraper or carry no `JobPosting` are dropped but still cost a scrape credit.
+-   **Run log:** each query logs its results, resolved (ATS), fetched, scraped, extracted and dropped counts, and warns when a query returned results but none became a job.
 
 ```bash
 .venv/bin/python -m src.main --source web_search --dry-run -v

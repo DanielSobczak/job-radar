@@ -38,6 +38,8 @@ export function getPlatformName(slug: string): string {
     'bamboohr': 'BambooHR',
     'smartrecruiters': 'SmartRecruiters',
     'aggregator': 'Aggregator',
+    'linkedin': 'LinkedIn',
+    'indeed': 'Indeed',
   }
   return mapping[slug.toLowerCase()] || slug.charAt(0).toUpperCase() + slug.slice(1)
 }

@@ -71,14 +71,16 @@ providers:
   # Web Search: runs your Search Queries through Firecrawl search. Needs FIRECRAWL_API_KEY
   # in .env, and every run spends Firecrawl credits. The CLI runs it only with
   # --source web_search; `enabled` pre-selects it in the web pipeline dialog.
-  # For now only results that link to one posting on a supported ATS (Greenhouse, Lever,
-  # Ashby, Workable, SmartRecruiters, BambooHR, Workday) become jobs. Queries aimed at
-  # LinkedIn, Indeed or other job boards spend credits and find nothing yet.
+  # Results that link to one posting on a supported ATS (Greenhouse, Lever, Ashby,
+  # Workable, SmartRecruiters, BambooHR, Workday) are fetched from the ATS. Other posting
+  # pages (LinkedIn, Indeed, company careers pages) are scraped, one Firecrawl credit each,
+  # and become jobs when the page carries schema.org JobPosting data.
   web_search:
     enabled: false               # true = pre-select in the pipeline dialog
     recency: week                # day | week | month
     max_results_per_query: 10    # results requested from Firecrawl per query
-    max_results_per_run: 50      # postings fetched per run, across all queries
+    max_results_per_run: 50      # ATS postings fetched per run, across all queries
+    max_scrapes_per_run: 10      # non-ATS pages scraped per run; 0 turns scraping off
     queries:
       # Restricted to one ATS with site:
       - 'site:jobs.ashbyhq.com "senior python" remote'

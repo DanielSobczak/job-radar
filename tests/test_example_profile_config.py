@@ -21,10 +21,11 @@ def test_example_config_ships_web_search_disabled():
 def test_example_config_web_search_block_has_ats_and_open_queries():
     config = _load_example_config()
 
-    queries, recency, per_query, per_run = _runtime_settings(config)
+    settings = _runtime_settings(config)
 
-    assert any(q.startswith("site:") for q in queries)
-    assert any("site:" not in q for q in queries)
-    assert recency == "week"
-    assert per_query == 10
-    assert per_run == 50
+    assert any(q.startswith("site:") for q in settings.queries)
+    assert any("site:" not in q for q in settings.queries)
+    assert settings.recency == "week"
+    assert settings.per_query == 10
+    assert settings.per_run == 50
+    assert settings.scrapes_per_run == 10
