@@ -224,6 +224,19 @@ def test_same_posting_across_queries_is_fetched_once(fake_web):
     assert fake_web.ats_requests.count("https://boards-api.greenhouse.io/v1/boards/acme/jobs/123") == 1
 
 
+def test_posting_and_its_apply_page_are_fetched_once(fake_web):
+    fake_web.search_results = {
+        "a": ["https://jobs.lever.co/gamma/0f1e-22/apply"],
+        "b": ["https://jobs.lever.co/gamma/0f1e-22"],
+    }
+    fake_web.ats = {"https://api.lever.co/v0/postings/gamma/0f1e-22": {"id": "0f1e-22", "text": "Engineer"}}
+
+    jobs = _run(_ctx(queries=["a", "b"]))
+
+    assert [(j.ats_platform, j.company_slug, j.job_id) for j in jobs] == [("lever", "gamma", "0f1e-22")]
+    assert fake_web.ats_requests == ["https://api.lever.co/v0/postings/gamma/0f1e-22"]
+
+
 def test_per_run_cap_limits_fetches_and_stops_searching(fake_web):
     fake_web.search_results = {
         "a": [f"https://boards.greenhouse.io/acme/jobs/{i}" for i in (1, 2)],
