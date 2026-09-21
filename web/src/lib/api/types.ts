@@ -720,6 +720,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/profile/{name}/web-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Web Search Settings */
+        get: operations["get_web_search_settings_api_profile__name__web_search_get"];
+        /**
+         * Update Web Search Settings
+         * @description Write the Web Search settings back into search_config.yaml, keeping every other key.
+         */
+        put: operations["update_web_search_settings_api_profile__name__web_search_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/profile/{name}/doc": {
         parameters: {
             query?: never;
@@ -2366,6 +2387,79 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /**
+         * WebSearchSettings
+         * @description The editable `providers.web_search` block of a profile's search_config.yaml.
+         */
+        WebSearchSettings: {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Recency
+             * @default week
+             * @enum {string}
+             */
+            recency: "day" | "week" | "month";
+            /**
+             * Max Results Per Query
+             * @default 10
+             */
+            max_results_per_query: number;
+            /**
+             * Max Results Per Run
+             * @default 50
+             */
+            max_results_per_run: number;
+            /**
+             * Max Scrapes Per Run
+             * @default 10
+             */
+            max_scrapes_per_run: number;
+            /**
+             * Queries
+             * @default []
+             */
+            queries: string[];
+        };
+        /** WebSearchSettingsResponse */
+        WebSearchSettingsResponse: {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Recency
+             * @default week
+             * @enum {string}
+             */
+            recency: "day" | "week" | "month";
+            /**
+             * Max Results Per Query
+             * @default 10
+             */
+            max_results_per_query: number;
+            /**
+             * Max Results Per Run
+             * @default 50
+             */
+            max_results_per_run: number;
+            /**
+             * Max Scrapes Per Run
+             * @default 10
+             */
+            max_scrapes_per_run: number;
+            /**
+             * Queries
+             * @default []
+             */
+            queries: string[];
+            /** Unavailable Reason */
+            unavailable_reason?: string | null;
+        };
         /** WizardStateResponse */
         WizardStateResponse: {
             /** Profile Name */
@@ -3763,6 +3857,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_web_search_settings_api_profile__name__web_search_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSearchSettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_web_search_settings_api_profile__name__web_search_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebSearchSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSearchSettingsResponse"];
                 };
             };
             /** @description Validation Error */

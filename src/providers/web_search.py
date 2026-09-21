@@ -71,7 +71,7 @@ def _non_negative_int(value: Any, default: int) -> int:
 
 
 @dataclass(frozen=True)
-class _RuntimeSettings:
+class RuntimeSettings:
     queries: list[str]
     recency: str
     per_query: int
@@ -79,7 +79,7 @@ class _RuntimeSettings:
     scrapes_per_run: int
 
 
-def _runtime_settings(config: dict[str, Any]) -> _RuntimeSettings:
+def runtime_settings(config: dict[str, Any]) -> RuntimeSettings:
     settings = _settings(config)
 
     raw_queries = settings.get("queries")
@@ -97,7 +97,7 @@ def _runtime_settings(config: dict[str, Any]) -> _RuntimeSettings:
     per_run = _positive_int(settings.get("max_results_per_run"), DEFAULT_MAX_RESULTS_PER_RUN)
     # 0 is valid here: it turns scraping of non-ATS pages off.
     scrapes_per_run = _non_negative_int(settings.get("max_scrapes_per_run"), DEFAULT_MAX_SCRAPES_PER_RUN)
-    return _RuntimeSettings(queries, recency, per_query, per_run, scrapes_per_run)
+    return RuntimeSettings(queries, recency, per_query, per_run, scrapes_per_run)
 
 
 def _is_single_posting(ref: ResolvedJobRef) -> bool:
@@ -226,7 +226,7 @@ class WebSearchProvider:
             return []
 
         config = ctx.config if isinstance(ctx.config, dict) else {}
-        settings = _runtime_settings(config)
+        settings = runtime_settings(config)
         queries = settings.queries
         if not queries:
             logger.info("Web Search: no Search Queries in providers.web_search.queries; skipping")

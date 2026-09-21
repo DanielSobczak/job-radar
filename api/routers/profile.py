@@ -1,8 +1,10 @@
 import shutil
+from pathlib import Path
 from fastapi import APIRouter, HTTPException
 import yaml
 from api.deps import PROFILES_DIR
-from api.models import ProfileContent
+from api.models import ProfileContent, WebSearchSettings, WebSearchSettingsResponse
+from src.providers.web_search import WebSearchProvider, runtime_settings
 
 router = APIRouter()
 
@@ -56,6 +58,54 @@ def update_profile_yaml(name: str, body: ProfileContent):
     
     path.write_text(body.content, encoding="utf-8")
     return {"ok": True}
+
+
+def _load_search_config(name: str) -> tuple[Path, dict]:
+    path = PROFILES_DIR / name / "search_config.yaml"
+    # Never create a config here: one holding only the Web Search block would have no matching rules.
+    if not path.exists():
+        raise HTTPException(status_code=404, detail=f"Profile '{name}' not found")
+    try:
+        config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as e:
+        raise HTTPException(status_code=422, detail=f"search_config.yaml is not valid YAML; fix it under Matching Rules first: {e}")
+    return path, config if isinstance(config, dict) else {}
+
+
+def _web_search_response(config: dict) -> WebSearchSettingsResponse:
+    provider = WebSearchProvider()
+    settings = runtime_settings(config)
+    return WebSearchSettingsResponse(
+        enabled=provider.selected_by_default(config),
+        recency=settings.recency,
+        max_results_per_query=settings.per_query,
+        max_results_per_run=settings.per_run,
+        max_scrapes_per_run=settings.scrapes_per_run,
+        queries=settings.queries,
+        unavailable_reason=provider.unavailable_reason(),
+    )
+
+
+@router.get("/profile/{name}/web-search", response_model=WebSearchSettingsResponse)
+def get_web_search_settings(name: str):
+    _, config = _load_search_config(name)
+    return _web_search_response(config)
+
+
+@router.put("/profile/{name}/web-search", response_model=WebSearchSettingsResponse)
+def update_web_search_settings(name: str, body: WebSearchSettings):
+    """Write the Web Search settings back into search_config.yaml, keeping every other key."""
+    path, config = _load_search_config(name)
+    providers = config.get("providers") if isinstance(config.get("providers"), dict) else {}
+    existing = providers.get("web_search") if isinstance(providers.get("web_search"), dict) else {}
+    providers["web_search"] = {**existing, **body.model_dump()}
+    config["providers"] = providers
+    # Round-tripping through yaml.dump drops the file's comments, as the wizard's rewrite does.
+    path.write_text(
+        yaml.dump(config, sort_keys=False, default_flow_style=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+    return _web_search_response(config)
 
 
 @router.get("/profile/{name}/doc", response_model=ProfileContent)

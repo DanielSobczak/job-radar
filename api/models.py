@@ -1,10 +1,11 @@
 from dataclasses import asdict
 from datetime import datetime
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional, Literal
 import json
 
 from src.models import ScoringProvenance
+from src.providers.web_search import FIRECRAWL_MAX_LIMIT
 from src.score_normalization import normalize_persisted_priority
 
 
@@ -488,6 +489,26 @@ class PipelineStatusResponse(BaseModel):
 
 class ProfileContent(BaseModel):
     content: str
+
+
+class WebSearchSettings(BaseModel):
+    """The editable `providers.web_search` block of a profile's search_config.yaml."""
+    enabled: bool = False
+    recency: Literal["day", "week", "month"] = "week"
+    max_results_per_query: int = Field(10, ge=1, le=FIRECRAWL_MAX_LIMIT)
+    max_results_per_run: int = Field(50, ge=1)
+    max_scrapes_per_run: int = Field(10, ge=0)
+    queries: list[str] = []
+
+    @field_validator("queries")
+    @classmethod
+    def _drop_blank_queries(cls, queries: list[str]) -> list[str]:
+        return [q.strip() for q in queries if q.strip()]
+
+
+class WebSearchSettingsResponse(WebSearchSettings):
+    # Why Web Search can't run (e.g. "Set FIRECRAWL_API_KEY"); the key itself is never exposed.
+    unavailable_reason: Optional[str] = None
 
 
 class CompanyEntry(BaseModel):

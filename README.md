@@ -197,7 +197,7 @@ CLI examples:
 
 The `web_search` provider runs your own **Search Queries** through [Firecrawl](https://www.firecrawl.dev/) search, the way you would search Google yourself. A Search Query is a plain search string: open keywords (`"staff engineer" fintech Berlin`) find postings at companies you haven't listed, and `site:` restricts a query to one site (`site:jobs.ashbyhq.com "senior python" remote`).
 
-Add your queries to the profile's `search_config.yaml` (see `profiles/example/search_config.yaml`):
+Edit them on the **Settings → Web Search** tab, or add them to the profile's `search_config.yaml` directly (see `profiles/example/search_config.yaml`). The Settings tab writes the same `providers.web_search` block back to the file; saving there rewrites `search_config.yaml`, so comments in it are lost.
 
 ```yaml
 providers:

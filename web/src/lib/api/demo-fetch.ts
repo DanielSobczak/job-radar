@@ -17,6 +17,7 @@ type StatsOverviewResponse = components['schemas']['StatsOverview'] & {
 }
 type TrendsResponse = components['schemas']['TrendsResponse']
 type InsightsResponse = components['schemas']['InsightsResponse']
+type WebSearchSettingsResponse = components['schemas']['WebSearchSettingsResponse']
 type SnapshotResponse = {
   generated_at: string
   job_count: number
@@ -35,6 +36,16 @@ type DemoWizardStateResponse = {
   profile_name: string
   cv_analysis: components['schemas']['CVAnalysisResponse'] | null
   user_preferences: components['schemas']['UserPreferences'] | null
+}
+
+const DEMO_WEB_SEARCH_SETTINGS: WebSearchSettingsResponse = {
+  enabled: false,
+  recency: 'week',
+  max_results_per_query: 10,
+  max_results_per_run: 50,
+  max_scrapes_per_run: 10,
+  queries: ['site:jobs.ashbyhq.com "senior python" remote', '"staff engineer" fintech Berlin'],
+  unavailable_reason: 'Set FIRECRAWL_API_KEY',
 }
 
 const jsonCache = new Map<string, Promise<unknown>>()
@@ -902,6 +913,10 @@ async function handleRead(url: URL): Promise<Response | null> {
     return loadProfileContent('profile-doc.txt')
   }
 
+  if (/^\/api\/profile\/.+\/web-search$/.test(url.pathname)) {
+    return json(DEMO_WEB_SEARCH_SETTINGS)
+  }
+
   if (/^\/api\/profile\/.+\/scoring-philosophy$/.test(url.pathname)) {
     return loadProfileContent('scoring-philosophy.txt')
   }
@@ -977,6 +992,11 @@ async function handleWrite(url: URL, input: RequestInfo | URL, init?: RequestIni
       profile_yaml: await loadText('profile-yaml.txt'),
       profile_doc: await loadText('profile-doc.txt'),
     })
+  }
+
+  if (/^\/api\/profile\/.+\/web-search$/.test(url.pathname)) {
+    const body = await getJsonBody(input, init)
+    return json({ ...DEMO_WEB_SEARCH_SETTINGS, ...(body && typeof body === 'object' ? body : {}) })
   }
 
   if (url.pathname === '/api/wizard/save-profile') {

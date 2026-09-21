@@ -597,6 +597,9 @@ Returns the freshness state of the aggregator snapshot.
 - `GET|PUT /api/profile/{name}/yaml`
 - `GET|PUT /api/profile/{name}/doc`
 - `GET|PUT /api/profile/{name}/scoring-philosophy`
+- `GET|PUT /api/profile/{name}/web-search`
+
+`/web-search` reads and writes the `providers.web_search` block of `search_config.yaml`: `enabled`, `recency` (`day` | `week` | `month`), `max_results_per_query` (1 to 100), `max_results_per_run` (at least 1), `max_scrapes_per_run` (0 or more) and `queries` (blank strings are dropped). `GET` fills missing fields with the provider's defaults. `PUT` keeps every other key in the file, including unknown keys under `web_search`, and rewrites the file with `yaml.dump`, so comments are lost. Both return the effective settings plus `unavailable_reason` (e.g. `"Set FIRECRAWL_API_KEY"`, or `null`). They return 404 for an unknown profile or one without a `search_config.yaml`, and 422 for invalid fields or when `search_config.yaml` is not valid YAML (the file is left untouched).
 
 ### Wizard endpoints
 

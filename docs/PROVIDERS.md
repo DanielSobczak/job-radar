@@ -94,7 +94,7 @@ Providers appear in the web UI in this registration order.
 
 ### Web Search (`web_search`)
 
-Runs the candidate's **Search Queries** through Firecrawl's search API (`POST /v2/search`) and turns the results into jobs. Search results are never scraped inline; non-ATS posting pages are scraped one by one with `POST /v2/scrape`. Configured in `search_config.yaml`:
+Runs the candidate's **Search Queries** through Firecrawl's search API (`POST /v2/search`) and turns the results into jobs. Search results are never scraped inline; non-ATS posting pages are scraped one by one with `POST /v2/scrape`. Configured in `search_config.yaml`, either directly or from the Settings page's Web Search tab (`GET|PUT /api/profile/{name}/web-search`):
 
 ```yaml
 providers:

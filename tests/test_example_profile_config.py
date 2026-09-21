@@ -2,7 +2,7 @@ from pathlib import Path
 
 import yaml
 
-from src.providers.web_search import WebSearchProvider, _runtime_settings
+from src.providers.web_search import WebSearchProvider, runtime_settings
 
 EXAMPLE_CONFIG = Path(__file__).resolve().parent.parent / "profiles" / "example" / "search_config.yaml"
 
@@ -21,7 +21,7 @@ def test_example_config_ships_web_search_disabled():
 def test_example_config_web_search_block_has_ats_and_open_queries():
     config = _load_example_config()
 
-    settings = _runtime_settings(config)
+    settings = runtime_settings(config)
 
     assert any(q.startswith("site:") for q in settings.queries)
     assert any("site:" not in q for q in settings.queries)

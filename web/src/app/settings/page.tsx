@@ -31,16 +31,20 @@ import {
   RefreshCw,
   WandSparkles,
   Upload,
-  ChevronRight
+  ChevronRight,
+  Search
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { AiLabel } from '@/components/ai/AiLabel'
 import { ModelAssignments } from '@/components/ai/ModelAssignments'
+import { WebSearchSettings } from '@/components/settings/WebSearchSettings'
 import { useAiConfig } from '@/lib/ai/use-ai-config'
 
 export default function SettingsPage() {
   const aiConfig = useAiConfig()
   const [yamlContent, setYamlContent] = useState('')
+  // Last YAML read from or written to disk, to tell unsaved Matching Rules edits apart.
+  const [savedYaml, setSavedYaml] = useState('')
   const [docContent, setDocContent] = useState('')
   const [philosophyContent, setPhilosophyContent] = useState('')
   const [loading, setLoading] = useState(true)
@@ -103,6 +107,7 @@ export default function SettingsPage() {
       if (philosophyRes.error) throw new Error('Failed to fetch scoring philosophy')
 
       setYamlContent((yamlRes.data as any).content)
+      setSavedYaml((yamlRes.data as any).content)
       setDocContent((docRes.data as any).content)
       setPhilosophyContent((philosophyRes.data as any).content)
     } catch (err: any) {
@@ -115,6 +120,22 @@ export default function SettingsPage() {
   useEffect(() => {
     fetchProfileData()
   }, [])
+
+  // Web Search settings are saved into search_config.yaml, so refresh the raw YAML editor
+  // unless it holds unsaved edits, which would be lost.
+  const refreshYaml = async () => {
+    if (yamlContent !== savedYaml) {
+      toast.warning('Matching Rules has unsaved edits. Saving them now would overwrite these Web Search settings.')
+      return
+    }
+    const { data } = await api.GET('/api/profile/{name}/yaml', {
+      params: { path: { name: 'default' } }
+    })
+    if (data) {
+      setYamlContent((data as any).content)
+      setSavedYaml((data as any).content)
+    }
+  }
 
   const handleSave = async () => {
     setSaving(true)
@@ -135,6 +156,7 @@ export default function SettingsPage() {
         }
         
         if (apiError) throw new Error('Failed to save rules')
+        setSavedYaml(yamlContent)
       } else if (activeTab === 'resume') {
         const { error: apiError } = await api.PUT('/api/profile/{name}/doc', {
           params: { path: { name: 'default' } },
@@ -220,7 +242,7 @@ export default function SettingsPage() {
               </Button>
               <Button 
                 onClick={handleSave} 
-                disabled={saving || loading || activeTab === 'ai'}
+                disabled={saving || loading || activeTab === 'ai' || activeTab === 'web_search'}
                 className="gap-2 bg-primary/90 hover:bg-primary shadow-lg border-primary/20 min-w-[120px] transition-all duration-300"
               >
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -376,6 +398,13 @@ export default function SettingsPage() {
                 <WandSparkles className="h-4 w-4" />
                 AI Models
               </TabsTrigger>
+              <TabsTrigger 
+                value="web_search" 
+                className="px-5 data-[state=active]:bg-background/60 data-[state=active]:shadow-sm data-[state=active]:text-primary transition-all duration-300 gap-2"
+              >
+                <Search className="h-4 w-4" />
+                Web Search
+              </TabsTrigger>
             </TabsList>
             
             <TabsContent value="resume" className="flex-1 min-h-0 animate-in fade-in slide-in-from-top-2 duration-300 overflow-hidden flex flex-col">
@@ -460,6 +489,10 @@ export default function SettingsPage() {
 
             <TabsContent value="ai" className="animate-in fade-in slide-in-from-top-2 duration-300">
               <ModelAssignments />
+            </TabsContent>
+
+            <TabsContent value="web_search" className="animate-in fade-in slide-in-from-top-2 duration-300">
+              <WebSearchSettings onSaved={refreshYaml} />
             </TabsContent>
           </Tabs>
         </div>
