@@ -136,6 +136,13 @@ class WebSearchProvider:
     description = "Runs your Search Queries through Firecrawl and fetches matching ATS postings. Requires FIRECRAWL_API_KEY."
     shows_aggregator_badge = False
 
+    def unavailable_reason(self) -> str | None:
+        return None if os.getenv("FIRECRAWL_API_KEY") else "Set FIRECRAWL_API_KEY"
+
+    def selected_by_default(self, config: dict[str, Any]) -> bool:
+        # Opt-in: every run spends Firecrawl credits.
+        return _settings(config).get("enabled") is True
+
     async def fetch_jobs(
         self,
         ctx: ProviderContext,

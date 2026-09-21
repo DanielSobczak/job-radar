@@ -59,12 +59,13 @@ export function PipelineTrigger({ collapsed = false }: { collapsed?: boolean }) 
 
   const fetchProviders = useCallback(async () => {
     try {
-      const { data } = await api.GET('/api/pipeline/providers')
+      const { data } = await api.GET('/api/pipeline/providers', {
+        params: { query: { profile: 'default' } }
+      })
       if (data) {
         const p_list = data as ProviderInfo[];
         setProviders(p_list)
-        // Default to all selected
-        setSelectedSources(p_list.map(p => p.name))
+        setSelectedSources(p_list.filter(p => p.selected_by_default && !p.unavailable_reason).map(p => p.name))
       }
     } catch (err) {
       console.error('Failed to fetch providers:', err)
@@ -79,7 +80,10 @@ export function PipelineTrigger({ collapsed = false }: { collapsed?: boolean }) 
     }
   }, [open, fetchActive, fetchAggregatorStatus, fetchProviders])
 
+  const isAvailable = (name: string) => !providers.find(p => p.name === name)?.unavailable_reason
+
   const toggleSource = (name: string) => {
+    if (!isAvailable(name)) return
     setSelectedSources(prev => 
       prev.includes(name) 
         ? prev.filter(s => s !== name) 
@@ -87,7 +91,7 @@ export function PipelineTrigger({ collapsed = false }: { collapsed?: boolean }) 
     )
   }
 
-  const selectAll = () => setSelectedSources(providers.map(p => p.name))
+  const selectAll = () => setSelectedSources(providers.filter(p => !p.unavailable_reason).map(p => p.name))
   const selectNone = () => setSelectedSources([])
 
   const handleStart = async () => {
@@ -185,10 +189,13 @@ export function PipelineTrigger({ collapsed = false }: { collapsed?: boolean }) 
                     <div
                       key={option.name}
                       onClick={() => toggleSource(option.name)}
-                      className={`flex items-center justify-between p-4 rounded-xl border transition-all text-left group cursor-pointer ${
-                        selectedSources.includes(option.name)
-                          ? 'border-primary bg-primary/5 shadow-sm ring-1 ring-primary/20'
-                          : 'border-border/50 hover:border-border hover:bg-muted/30'
+                      aria-disabled={option.unavailable_reason ? true : undefined}
+                      className={`flex items-center justify-between p-4 rounded-xl border transition-all text-left group ${
+                        option.unavailable_reason
+                          ? 'border-border/50 opacity-50 cursor-not-allowed'
+                          : selectedSources.includes(option.name)
+                            ? 'border-primary bg-primary/5 shadow-sm ring-1 ring-primary/20 cursor-pointer'
+                            : 'border-border/50 hover:border-border hover:bg-muted/30 cursor-pointer'
                       }`}
                     >
                       <div className="flex flex-col grow pr-4">
@@ -209,6 +216,9 @@ export function PipelineTrigger({ collapsed = false }: { collapsed?: boolean }) 
                             ? `Broad Market: Scans ${aggregatorStatus.total_jobs.toLocaleString()} jobs from the open aggregator.`
                             : option.description}
                         </span>
+                        {option.unavailable_reason && (
+                          <span className="text-[10px] text-amber-500 mt-0.5">Not configured · {option.unavailable_reason}</span>
+                        )}
                       </div>
                       <div className={`h-4 w-4 shrink-0 rounded border transition-all flex items-center justify-center ${
                         selectedSources.includes(option.name) 

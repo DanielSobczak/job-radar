@@ -102,3 +102,62 @@ def test_pipeline_run_conflict_and_missing_status(fake_ai, monkeypatch):
         assert "already running" in conflict_response.json()["detail"]
         assert not_found_response.status_code == 200
         assert not_found_response.json()["status"] == "not_found"
+
+
+def _providers_by_name(client, profile: str = "default") -> dict[str, dict]:
+    response = client.get("/api/pipeline/providers", params={"profile": profile})
+    assert response.status_code == 200
+    return {p["name"]: p for p in response.json()}
+
+
+def _write_profile(base_dir, name: str, config_yaml: str) -> None:
+    profile_dir = base_dir / name
+    profile_dir.mkdir(parents=True)
+    (profile_dir / "search_config.yaml").write_text(config_yaml, encoding="utf-8")
+
+
+def test_providers_report_web_search_unavailable_without_firecrawl_key(monkeypatch, tmp_path):
+    monkeypatch.delenv("FIRECRAWL_API_KEY", raising=False)
+    monkeypatch.setattr(pipeline_router, "PROFILES_DIR", tmp_path)
+    _write_profile(tmp_path, "default", "providers:\n  web_search:\n    enabled: true\n")
+
+    with TestClient(app) as client:
+        providers = _providers_by_name(client)
+
+    web_search = providers["web_search"]
+    assert web_search["unavailable_reason"] == "Set FIRECRAWL_API_KEY"
+    assert web_search["selected_by_default"] is False
+    assert providers["local"]["unavailable_reason"] is None
+
+
+def test_providers_report_web_search_available_with_firecrawl_key(monkeypatch, tmp_path):
+    monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-secret-key")
+    monkeypatch.setattr(pipeline_router, "PROFILES_DIR", tmp_path)
+    _write_profile(tmp_path, "default", "keywords: {}\n")
+
+    with TestClient(app) as client:
+        response = client.get("/api/pipeline/providers")
+        providers = _providers_by_name(client)
+
+    assert "fc-secret-key" not in response.text
+    assert providers["web_search"]["unavailable_reason"] is None
+
+
+def test_web_search_is_selected_by_default_only_when_profile_opts_in(monkeypatch, tmp_path):
+    monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-secret-key")
+    monkeypatch.setattr(pipeline_router, "PROFILES_DIR", tmp_path)
+    _write_profile(tmp_path, "opted_in", "providers:\n  web_search:\n    enabled: true\n")
+    _write_profile(tmp_path, "opted_out", "providers:\n  web_search:\n    queries: ['python']\n")
+
+    with TestClient(app) as client:
+        opted_in = _providers_by_name(client, "opted_in")
+        opted_out = _providers_by_name(client, "opted_out")
+        missing = _providers_by_name(client, "no_such_profile")
+
+    assert opted_in["web_search"]["selected_by_default"] is True
+    assert opted_out["web_search"]["selected_by_default"] is False
+    assert missing["web_search"]["selected_by_default"] is False
+    for providers in (opted_in, opted_out, missing):
+        others = [p for name, p in providers.items() if name != "web_search"]
+        assert others and all(p["selected_by_default"] for p in others)
+        assert all(p["unavailable_reason"] is None for p in others)

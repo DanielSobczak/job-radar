@@ -428,6 +428,8 @@ export interface paths {
         /**
          * List Providers
          * @description Return all registered job providers for display in the UI.
+         *
+         *     Default selection follows the profile's config (e.g. Web Search is opt-in).
          */
         get: operations["list_providers_api_pipeline_providers_get"];
         put?: never;
@@ -1955,6 +1957,13 @@ export interface components {
             description: string;
             /** Shows Aggregator Badge */
             shows_aggregator_badge: boolean;
+            /** Unavailable Reason */
+            unavailable_reason?: string | null;
+            /**
+             * Selected By Default
+             * @default true
+             */
+            selected_by_default: boolean;
         };
         /** RescorePreviewJob */
         RescorePreviewJob: {
@@ -3281,7 +3290,9 @@ export interface operations {
     };
     list_providers_api_pipeline_providers_get: {
         parameters: {
-            query?: never;
+            query?: {
+                profile?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3295,6 +3306,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProviderInfo"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

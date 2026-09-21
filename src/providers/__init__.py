@@ -3,6 +3,8 @@
 To add a new provider:
   1. Implement a class with a `name` attribute and an async `fetch_jobs()` method.
   2. Optionally set `display_name`, `description`, and `shows_aggregator_badge`.
+     Optionally define `unavailable_reason()` (e.g. a missing API key) and
+     `selected_by_default(config)` (pipeline dialog pre-selection).
   3. Call register(YourProvider()) at the bottom of this file.
 
 The provider will automatically appear in the web UI pipeline trigger dialog.
@@ -35,6 +37,8 @@ class ProviderInfo:
     display_name: str       # shown as card title in the UI
     description: str        # shown as card subtitle in the UI
     shows_aggregator_badge: bool = False  # whether to show aggregator freshness badge
+    unavailable_reason: Optional[str] = None  # set when the provider can't run, e.g. "Set FIRECRAWL_API_KEY"
+    selected_by_default: bool = True          # pre-selected in the pipeline dialog
 
 
 ProgressCallback = Optional[Callable[[int, int], None]]
@@ -84,17 +88,27 @@ def register(provider: JobProvider) -> None:
     PROVIDER_REGISTRY[provider.name] = provider
 
 
-def get_all_info() -> list[ProviderInfo]:
-    """Return UI metadata for all registered providers, in registration order."""
-    return [
-        ProviderInfo(
-            name=p.name,
-            display_name=p.display_name,
-            description=p.description,
-            shows_aggregator_badge=p.shows_aggregator_badge,
-        )
-        for p in PROVIDER_REGISTRY.values()
-    ]
+def _info(provider: JobProvider, config: dict[str, Any]) -> ProviderInfo:
+    unavailable = getattr(provider, "unavailable_reason", None)
+    reason = unavailable() if callable(unavailable) else None
+    default = getattr(provider, "selected_by_default", None)
+    selected = default(config) if callable(default) else True
+    return ProviderInfo(
+        name=provider.name,
+        display_name=provider.display_name,
+        description=provider.description,
+        shows_aggregator_badge=provider.shows_aggregator_badge,
+        unavailable_reason=reason,
+        selected_by_default=reason is None and selected,
+    )
+
+
+def get_all_info(config: Optional[dict[str, Any]] = None) -> list[ProviderInfo]:
+    """Return UI metadata for all registered providers, in registration order.
+
+    `config` is the profile's search_config.yaml, used for default selection.
+    """
+    return [_info(p, config or {}) for p in PROVIDER_REGISTRY.values()]
 
 
 register(AggregatorProvider())

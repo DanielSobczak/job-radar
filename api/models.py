@@ -440,6 +440,8 @@ class ProviderInfo(BaseModel):
     display_name: str
     description: str
     shows_aggregator_badge: bool
+    unavailable_reason: Optional[str] = None
+    selected_by_default: bool = True
 
 
 class PipelineRunRequest(BaseModel):
