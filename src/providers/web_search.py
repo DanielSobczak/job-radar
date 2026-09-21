@@ -272,26 +272,34 @@ class WebSearchProvider:
                     resolved = [ref for ref in refs if _is_single_posting(ref)]
                     pages = [page for page in (posting_page(ref.url) for ref in refs if not ref.platform) if page]
 
+                    # Counts only postings turned away by a full cap: duplicates and pages
+                    # skipped because scraping is off (max_scrapes_per_run: 0) don't count.
+                    cap_rejected = False
+
                     new_refs: list[ResolvedJobRef] = []
                     for ref in resolved:
                         key = (str(ref.platform), str(ref.company_slug), str(ref.job_id))
-                        if key in seen_refs or len(seen_refs) >= settings.per_run:
+                        if key in seen_refs:
+                            continue
+                        if len(seen_refs) >= settings.per_run:
+                            cap_rejected = True
                             continue
                         seen_refs.add(key)
                         new_refs.append(ref)
 
                     new_pages: list[PostingPage] = []
-                    for page in pages:
-                        if page.key in seen_pages or len(seen_pages) >= settings.scrapes_per_run:
+                    for page in pages if settings.scrapes_per_run else []:
+                        if page.key in seen_pages:
+                            continue
+                        if len(seen_pages) >= settings.scrapes_per_run:
+                            cap_rejected = True
                             continue
                         seen_pages.add(page.key)
                         new_pages.append(page)
 
-                    # A query whose candidates all hit a full cap means later queries would only
+                    # A query whose new postings all hit a full cap means later queries would only
                     # spend search credits too (e.g. ATS-only queries once max_results_per_run is full).
-                    saturated = bool(resolved or pages) and not new_refs and not new_pages and (
-                        len(seen_refs) >= settings.per_run or len(seen_pages) >= settings.scrapes_per_run
-                    )
+                    saturated = cap_rejected and not new_refs and not new_pages
 
                     fetched = [
                         job

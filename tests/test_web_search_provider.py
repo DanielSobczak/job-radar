@@ -526,6 +526,45 @@ def test_mixed_queries_keep_running_while_one_kind_still_has_budget(fake_web):
     assert {j.ats_platform for j in jobs} == {"greenhouse", "linkedin"}
 
 
+def test_non_ats_only_query_with_scraping_off_does_not_stop_later_queries(fake_web):
+    fake_web.search_results = {
+        "site:linkedin.com/jobs python": [_linkedin(1)],
+        "ats": ["https://boards.greenhouse.io/acme/jobs/1"],
+    }
+    fake_web.ats = {"https://boards-api.greenhouse.io/v1/boards/acme/jobs/1": _greenhouse_payload("1")}
+
+    jobs = _run(_ctx(queries=["site:linkedin.com/jobs python", "ats"], max_scrapes_per_run=0))
+
+    assert [(j.ats_platform, j.job_id) for j in jobs] == [("greenhouse", "1")]
+    assert fake_web.scrape_bodies == []
+
+
+def test_query_returning_only_already_seen_postings_does_not_stop_later_queries(fake_web):
+    posting = "https://boards.greenhouse.io/acme/jobs/{}"
+    fake_web.search_results = {"a": [posting.format(1)], "b": [posting.format(1)], "c": [posting.format(2)]}
+    fake_web.ats = {
+        f"https://boards-api.greenhouse.io/v1/boards/acme/jobs/{i}": _greenhouse_payload(str(i)) for i in (1, 2)
+    }
+
+    jobs = _run(_ctx(queries=["a", "b", "c"]))
+
+    assert sorted(j.job_id for j in jobs) == ["1", "2"]
+    assert [b["query"] for b in fake_web.search_bodies] == ["a", "b", "c"]
+
+
+def test_duplicates_after_the_scrape_cap_fills_do_not_stop_later_queries(fake_web):
+    posting = "https://boards.greenhouse.io/acme/jobs/{}"
+    fake_web.search_results = {"a": [posting.format(1), _linkedin(1)], "b": [posting.format(1)], "c": [posting.format(2)]}
+    fake_web.ats = {
+        f"https://boards-api.greenhouse.io/v1/boards/acme/jobs/{i}": _greenhouse_payload(str(i)) for i in (1, 2)
+    }
+    fake_web.pages = {_linkedin(1): _posting_page()}
+
+    jobs = _run(_ctx(queries=["a", "b", "c"], max_scrapes_per_run=1))
+
+    assert sorted((j.ats_platform, j.job_id) for j in jobs) == [("greenhouse", "1"), ("greenhouse", "2"), ("linkedin", "1")]
+
+
 def test_salary_given_as_numeric_strings_is_kept(fake_web):
     fake_web.search_results = {"q": [_linkedin(1)]}
     fake_web.pages = {
