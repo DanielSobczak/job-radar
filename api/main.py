@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
 from dotenv import load_dotenv
 
+from api import scheduler
 from src.llm import LLMConfigError, check_scoring_config
 from src.log_file import attach_file_log
 
@@ -19,12 +20,18 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Warn once if AI isn't configured; the API still starts so the UI can show it."""
+    """Warn once if AI isn't configured; the API still starts so the UI can show it.
+
+    Also runs the Schedule loop that starts Scheduled Runs while the server is up."""
     try:
         check_scoring_config()
     except LLMConfigError as error:
         logger.warning("AI is not configured: %s", error)
-    yield
+    loop = scheduler.start_loop()
+    try:
+        yield
+    finally:
+        await scheduler.stop_loop(loop)
 
 
 app = FastAPI(

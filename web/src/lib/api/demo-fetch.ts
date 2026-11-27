@@ -49,6 +49,14 @@ const DEMO_WEB_SEARCH_SETTINGS: WebSearchSettingsResponse = {
   unavailable_reason: 'Set FIRECRAWL_API_KEY',
 }
 
+const DEMO_SCHEDULE: components['schemas']['ScheduleResponse'] = {
+  enabled: false,
+  weekday: 'monday',
+  time: '07:00',
+  timezone: null,
+  next_run_at: null,
+}
+
 const jsonCache = new Map<string, Promise<unknown>>()
 const textCache = new Map<string, Promise<string>>()
 const APPLICATION_STATUS_LABELS: Record<string, string> = {
@@ -918,6 +926,10 @@ async function handleRead(url: URL): Promise<Response | null> {
     return json(DEMO_WEB_SEARCH_SETTINGS)
   }
 
+  if (/^\/api\/profile\/.+\/schedule$/.test(url.pathname)) {
+    return json(DEMO_SCHEDULE)
+  }
+
   if (/^\/api\/profile\/.+\/scoring-philosophy$/.test(url.pathname)) {
     return loadProfileContent('scoring-philosophy.txt')
   }
@@ -993,6 +1005,11 @@ async function handleWrite(url: URL, input: RequestInfo | URL, init?: RequestIni
       profile_yaml: await loadText('profile-yaml.txt'),
       profile_doc: await loadText('profile-doc.txt'),
     })
+  }
+
+  if (/^\/api\/profile\/.+\/schedule$/.test(url.pathname)) {
+    const body = await getJsonBody(input, init)
+    return json({ ...DEMO_SCHEDULE, ...(body && typeof body === 'object' ? body : {}), next_run_at: null })
   }
 
   if (/^\/api\/profile\/.+\/web-search$/.test(url.pathname)) {

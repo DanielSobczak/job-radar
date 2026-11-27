@@ -2,6 +2,7 @@ from dataclasses import asdict
 from datetime import datetime
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import json
 
 from src.models import ScoringProvenance
@@ -510,6 +511,34 @@ class WebSearchSettings(BaseModel):
 class WebSearchSettingsResponse(WebSearchSettings):
     # Why Web Search can't run (e.g. "Set FIRECRAWL_API_KEY"); the key itself is never exposed.
     unavailable_reason: Optional[str] = None
+
+
+Weekday = Literal["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
+class ScheduleSettings(BaseModel):
+    """A Profile's weekly Schedule: a weekday and wall-clock time in an IANA timezone."""
+    enabled: bool
+    weekday: Weekday
+    time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    timezone: str
+
+    @field_validator("timezone")
+    @classmethod
+    def _timezone_must_resolve(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError, OSError):
+            raise ValueError(f"Unknown timezone '{value}'")
+        return value
+
+
+class ScheduleResponse(BaseModel):
+    enabled: bool
+    weekday: Weekday
+    time: str
+    timezone: Optional[str] = None  # null until the Schedule is first saved
+    next_run_at: Optional[str] = None  # ISO 8601 with offset; null when disabled
 
 
 class CompanyEntry(BaseModel):
