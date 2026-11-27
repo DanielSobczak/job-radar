@@ -133,7 +133,7 @@ The app has no login, so keep it on the home network. Don't add router port forw
 
 ### One-time setup on GitHub
 
-After the first release run, open the package (your GitHub profile → **Packages** → the repo's image → **Package settings**) and change its visibility to **Public**. The NAS then pulls it without logging in. The image holds only the code: no `.env`, keys, profiles or database.
+The NAS pulls the image without logging in, so the image must be public. An image published from a public repo is usually public already. If the NAS task fails with `denied` or `unauthorized`, open the package (your GitHub profile → **Packages** → the repo's image → **Package settings**) and change its visibility to **Public**. The image holds only the code: no `.env`, keys, profiles or database.
 
 ### One-time setup on the NAS
 
