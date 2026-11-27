@@ -660,6 +660,7 @@ async def run() -> None:
 
         good_matches = [j for j in successful_scores if j.fit_score >= args.min_score]
         good_matches.sort(key=lambda j: j.fit_score, reverse=True)
+        scan_stats["good_matches"] = len(good_matches)
 
         print_results(good_matches)
 
@@ -676,6 +677,7 @@ async def run() -> None:
     else:
         print("\n  No new candidates today. Run --history to see past results.\n")
         scan_stats["scored"] = 0
+        scan_stats["good_matches"] = 0
         scan_stats["total_duration"] = format_duration(timer.get_total_duration())
     finish_run()
 
