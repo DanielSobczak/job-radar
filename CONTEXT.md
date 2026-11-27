@@ -23,3 +23,23 @@ _Avoid_: feature, call
 **Model Assignment**:
 The binding of an AI Task to a Model of the active LLM Provider.
 _Avoid_: model config, model setting
+
+**Profile**:
+One candidate's job search: their profile document, matching rules, company list, and the board of postings found for them. Each **Profile** is searched and scored on its own.
+_Avoid_: user, account
+
+**Run**:
+One pass over a **Profile** that collects postings from its **Job Providers**, pre-filters them, and scores the new candidates with the AI model.
+_Avoid_: pipeline, scan, fetch, job (a job is a posting)
+
+**Manual Run**:
+A **Run** the user starts by hand, from the board or the CLI.
+_Avoid_: on-demand run
+
+**Schedule**:
+A **Profile**'s opt-in setting that starts a **Run** automatically once a week, on a chosen weekday and time. A **Profile** has at most one **Schedule**.
+_Avoid_: cron, timer, scheduled job
+
+**Scheduled Run**:
+A **Run** started by a **Profile**'s **Schedule**. It collects from the same **Job Providers** a **Manual Run** selects by default.
+_Avoid_: automatic job, background job, cron run
