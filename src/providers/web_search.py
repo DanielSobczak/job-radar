@@ -323,6 +323,8 @@ class WebSearchProvider:
         productive_boards: set[tuple[str, str]] = set()
         raw_jobs: list[RawJob] = []
         semaphore = asyncio.Semaphore(FETCH_CONCURRENCY)
+        # Postings already stored are skipped before they take a cap slot or a scrape credit.
+        is_known_job = ctx.is_known_job or (lambda ats_platform, job_id, company_slug: False)
 
         def caps_reached() -> bool:
             return (
@@ -387,11 +389,15 @@ class WebSearchProvider:
                     # Counts only postings turned away by a full cap: duplicates and pages
                     # skipped because scraping is off (max_scrapes_per_run: 0) don't count.
                     cap_rejected = False
+                    known = 0
 
                     new_refs: list[ResolvedJobRef] = []
                     for ref in resolved:
                         key = (str(ref.platform), str(ref.company_slug), str(ref.job_id))
                         if key in seen_refs or key in seen_jobs:
+                            continue
+                        if is_known_job(key[0], key[2], key[1]):
+                            known += 1
                             continue
                         if len(seen_refs) >= settings.per_run:
                             cap_rejected = True
@@ -402,6 +408,10 @@ class WebSearchProvider:
                     new_pages: list[PostingPage] = []
                     for page in pages if settings.scrapes_per_run else []:
                         if page.key in seen_pages:
+                            continue
+                        # A scraped page's company_slug comes from its JSON-LD, so match on site and id.
+                        if is_known_job(page.site, page.posting_id, None):
+                            known += 1
                             continue
                         if len(seen_pages) >= settings.scrapes_per_run:
                             cap_rejected = True
@@ -443,11 +453,12 @@ class WebSearchProvider:
                     raw_jobs.extend(listed)
 
                     logger.info(
-                        "Web Search: query %r results=%d resolved=%d fetched=%d scraped=%d extracted=%d "
+                        "Web Search: query %r results=%d resolved=%d known=%d fetched=%d scraped=%d extracted=%d "
                         "listings=%d listed=%d dropped=%d",
                         query,
                         len(urls),
                         len(resolved),
+                        known,
                         len(fetched),
                         len(new_pages),
                         len(extracted),
@@ -456,10 +467,11 @@ class WebSearchProvider:
                         len(urls) - len(resolved) - len(pages) - len(boards),
                     )
                     # Judged on what the results are, not on what's new: pages and boards an earlier
-                    # query turned into jobs, or that a full cap turned away, are on supported sites.
+                    # query or run turned into jobs, or that a full cap turned away, are on supported sites.
                     supported = (
                         bool(resolved)
                         or cap_rejected
+                        or known > 0
                         or any(page.key in productive_pages for page in pages)
                         or any(board in productive_boards for board in boards)
                     )

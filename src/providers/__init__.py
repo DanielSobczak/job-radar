@@ -28,6 +28,9 @@ class ProviderContext:
     companies: dict[str, list[dict[str, Any]]]  # from companies.yaml
     profile_dir: Path                            # profiles/<name>/
     config: dict[str, Any]                       # from profile.yaml
+    # (ats_platform, job_id, company_slug or None for any company) -> whether the store already
+    # holds that posting, so a provider can skip paid or capped fetches. None when there's no store.
+    is_known_job: Optional[Callable[[str, str, Optional[str]], bool]] = None
 
 
 @dataclass

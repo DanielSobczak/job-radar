@@ -404,7 +404,12 @@ async def run() -> None:
 
     if not skip_collection:
         companies = load_companies(profile_dir)
-        ctx = ProviderContext(companies=companies, profile_dir=profile_dir, config=config)
+        ctx = ProviderContext(
+            companies=companies,
+            profile_dir=profile_dir,
+            config=config,
+            is_known_job=store.is_known_job,
+        )
 
         logger.info("Step 1: Collecting jobs (sources=%s)...", args.source)
         raw_jobs = []

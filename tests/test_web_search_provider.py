@@ -140,11 +140,20 @@ def _fake_board_fetcher(web: FakeWeb, platform: str):
     return fetch
 
 
-def _ctx(companies=None, **settings) -> ProviderContext:
+def _ctx(companies=None, known=(), **settings) -> ProviderContext:
+    """known: (ats_platform, company_slug, job_id) identities the store already holds."""
+
+    def is_known_job(ats_platform, job_id, company_slug):
+        return any(
+            (platform, id_) == (ats_platform, job_id) and company_slug in (None, slug)
+            for platform, slug, id_ in known
+        )
+
     return ProviderContext(
         companies=companies or {},
         profile_dir=Path("."),
         config={"providers": {"web_search": settings}},
+        is_known_job=is_known_job,
     )
 
 
@@ -315,7 +324,59 @@ def test_logs_per_query_stats(fake_web, caplog):
     with caplog.at_level(logging.INFO):
         _run(_ctx(queries=["q"]))
 
-    assert "results=4 resolved=2 fetched=1 scraped=1 extracted=1 listings=0 listed=0 dropped=1" in caplog.text
+    assert "results=4 resolved=2 known=0 fetched=1 scraped=1 extracted=1 listings=0 listed=0 dropped=1" in caplog.text
+
+
+def test_known_ats_posting_is_not_fetched_and_leaves_its_run_cap_slot_free(fake_web):
+    fake_web.search_results = {"q": [f"https://boards.greenhouse.io/acme/jobs/{i}" for i in (1, 2)]}
+    fake_web.ats = {
+        f"https://boards-api.greenhouse.io/v1/boards/acme/jobs/{i}": _greenhouse_payload(str(i)) for i in (1, 2)
+    }
+
+    jobs = _run(_ctx(queries=["q"], max_results_per_run=1, known=[("greenhouse", "acme", "1")]))
+
+    assert [j.job_id for j in jobs] == ["2"]
+    assert fake_web.ats_requests == ["https://boards-api.greenhouse.io/v1/boards/acme/jobs/2"]
+
+
+def test_posting_known_under_another_company_is_still_fetched(fake_web):
+    fake_web.search_results = {"q": ["https://boards.greenhouse.io/acme/jobs/1"]}
+    fake_web.ats = {"https://boards-api.greenhouse.io/v1/boards/acme/jobs/1": _greenhouse_payload("1")}
+
+    jobs = _run(_ctx(queries=["q"], known=[("greenhouse", "other-co", "1")]))
+
+    assert [j.job_id for j in jobs] == ["1"]
+
+
+def test_known_posting_page_is_not_scraped_and_leaves_its_scrape_slot_free(fake_web):
+    fake_web.search_results = {"q": [_linkedin(1), _linkedin(2)]}
+    fake_web.pages = {_linkedin(i): _posting_page(title=f"Role {i}") for i in (1, 2)}
+
+    # A scraped page's company_slug comes from its JSON-LD, so a stored page matches on site and id alone.
+    jobs = _run(_ctx(queries=["q"], max_scrapes_per_run=1, known=[("linkedin", "acme-pay", "1")]))
+
+    assert [j.job_id for j in jobs] == ["2"]
+    assert fake_web.scraped_urls == [_linkedin(2)]
+
+
+def test_query_whose_results_are_all_known_is_counted_and_not_warned_about(fake_web, caplog):
+    fake_web.search_results = {"q": ["https://boards.greenhouse.io/acme/jobs/1", _linkedin(1)]}
+    known = [("greenhouse", "acme", "1"), ("linkedin", "acme-pay", "1")]
+
+    with caplog.at_level(logging.INFO):
+        assert _run(_ctx(queries=["q"], known=known)) == []
+
+    assert "resolved=1 known=2 fetched=0 scraped=0" in caplog.text
+    assert "unsupported site" not in caplog.text
+    assert fake_web.ats_requests == [] and fake_web.scrape_bodies == []
+
+
+def test_without_a_known_job_lookup_every_posting_is_fetched(fake_web):
+    fake_web.search_results = {"q": ["https://boards.greenhouse.io/acme/jobs/1"]}
+    fake_web.ats = {"https://boards-api.greenhouse.io/v1/boards/acme/jobs/1": _greenhouse_payload("1")}
+    ctx = ProviderContext(companies={}, profile_dir=Path("."), config={"providers": {"web_search": {"queries": ["q"]}}})
+
+    assert [j.job_id for j in _run(ctx)] == ["1"]
 
 
 def test_no_queries_returns_empty_without_calls(fake_web):

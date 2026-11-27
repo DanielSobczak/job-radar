@@ -113,6 +113,31 @@ def test_run_persists_last_pipeline_run_at_after_scoring(monkeypatch, tmp_path):
     assert last_run is not None
 
 
+def test_run_lets_job_providers_ask_which_postings_are_already_stored(monkeypatch, tmp_path):
+    _prepare_workspace(tmp_path, monkeypatch)
+    stored = _make_raw_job()
+    Store("data/default.db").upsert_jobs([stored])
+    answers = []
+
+    class _AskingProvider(_StubProvider):
+        async def fetch_jobs(self, ctx, progress_callback=None):
+            answers.append(ctx.is_known_job(stored.ats_platform, stored.job_id, stored.company_slug))
+            answers.append(ctx.is_known_job(stored.ats_platform, "job-2", stored.company_slug))
+            return []
+
+    monkeypatch.setitem(main_module.PROVIDER_REGISTRY, "stub", _AskingProvider([]))
+    monkeypatch.setattr(main_module, "load_config", lambda profile_dir: {"keywords": {"title_patterns": ["Engineer"]}})
+    monkeypatch.setattr(main_module, "load_companies", lambda profile_dir: {})
+    monkeypatch.setattr(main_module, "load_profile_doc", lambda profile_dir: "Profile doc")
+    monkeypatch.setattr(main_module, "print_scan_summary", lambda *args, **kwargs: None)
+    monkeypatch.setattr(main_module, "print_candidates", lambda *args, **kwargs: None)
+    monkeypatch.setattr(sys, "argv", ["main.py", "--profile", "default", "--source", "stub", "--dry-run"])
+
+    asyncio.run(main_module.run())
+
+    assert answers == [True, False]
+
+
 def test_run_rolls_collection_run_metadata_forward_on_collection_dry_run(monkeypatch, tmp_path):
     _prepare_workspace(tmp_path, monkeypatch)
     jobs = [_make_raw_job()]

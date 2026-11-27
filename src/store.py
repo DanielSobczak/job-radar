@@ -2476,6 +2476,27 @@ class Store:
             ).fetchone()
         return dict(row) if row is not None else None
 
+    def is_known_job(self, ats_platform: str, job_id: str, company_slug: str | None = None) -> bool:
+        """Whether a pipeline run seeing this posting again would only refresh it.
+
+        Archived jobs without an application don't count: upsert_jobs revives them when seen again.
+        With no company_slug, the posting matches under any company.
+        """
+        where = "ats_platform = ? AND job_id = ?"
+        params: tuple[str, ...] = (ats_platform, job_id)
+        if company_slug is not None:
+            where += " AND company_slug = ?"
+            params += (company_slug,)
+        with self._connect() as conn:
+            row = conn.execute(
+                f"""SELECT 1 FROM jobs
+                    WHERE {where}
+                      AND NOT (status = 'archived' AND application_status IS NULL)
+                    LIMIT 1""",
+                params,
+            ).fetchone()
+        return row is not None
+
     def import_job(
         self,
         *,
