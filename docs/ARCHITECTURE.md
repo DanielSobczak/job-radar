@@ -70,6 +70,7 @@ job-radar/
 │   ├── deps.py
 │   ├── llm_errors.py
 │   ├── background.py
+│   ├── scheduler.py
 │   ├── models.py
 │   └── routers/
 │       ├── jobs.py
