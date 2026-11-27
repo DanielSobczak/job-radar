@@ -318,6 +318,9 @@ class WebSearchProvider:
         detected: dict[str, tuple[str, str] | None] = {}
         # Identities already returned, so a posting found singly and on an expanded board is returned once.
         seen_jobs: set[tuple[str, str, str]] = set()
+        # Pages and boards that became jobs, so a later query finding them again isn't warned about.
+        productive_pages: set[tuple[str, str]] = set()
+        productive_boards: set[tuple[str, str]] = set()
         raw_jobs: list[RawJob] = []
         semaphore = asyncio.Semaphore(FETCH_CONCURRENCY)
 
@@ -416,10 +419,6 @@ class WebSearchProvider:
                         seen_boards.add(board)
                         new_boards.append(board)
 
-                    # A query whose new postings all hit a full cap means later queries would only
-                    # spend search credits too (e.g. ATS-only queries once max_results_per_run is full).
-                    saturated = cap_rejected and not new_refs and not new_pages and not new_boards
-
                     fetched = [
                         job
                         for job in await asyncio.gather(*(_fetch_one(client, semaphore, ref) for ref in new_refs))
@@ -431,9 +430,14 @@ class WebSearchProvider:
                     )
                     extracted = [job for job in scrape_results if isinstance(job, RawJob)]
                     out_of_credits = any(isinstance(result, _OutOfCredits) for result in scrape_results)
+                    productive_pages.update(
+                        page.key for page, result in zip(new_pages, scrape_results) if isinstance(result, RawJob)
+                    )
+                    board_jobs = await _fetch_boards(new_boards, ctx.companies, runtime_config)
+                    productive_boards.update((job.ats_platform, job.company_slug.lower()) for job in board_jobs)
                     fetched = unseen(fetched)
                     extracted = unseen(extracted)
-                    listed = unseen(await _fetch_boards(new_boards, ctx.companies, runtime_config))
+                    listed = unseen(board_jobs)
                     raw_jobs.extend(fetched)
                     raw_jobs.extend(extracted)
                     raw_jobs.extend(listed)
@@ -451,7 +455,17 @@ class WebSearchProvider:
                         len(listed),
                         len(urls) - len(resolved) - len(pages) - len(boards),
                     )
-                    if urls and not resolved and not extracted and not listed:
+                    # Judged on what the results are, not on what's new: pages and boards an earlier
+                    # query turned into jobs, or that a full cap turned away, are on supported sites.
+                    supported = (
+                        bool(resolved)
+                        or cap_rejected
+                        or any(page.key in productive_pages for page in pages)
+                        or any(board in productive_boards for board in boards)
+                    )
+                    if cap_rejected:
+                        logger.info("Web Search: query %r had postings over the run caps; skipped them", query)
+                    if urls and not supported:
                         logger.warning(
                             "Web Search: query %r returned %d results but none resolved to a supported "
                             "ATS posting or a page with JobPosting data; it may target an unsupported site",
@@ -465,13 +479,6 @@ class WebSearchProvider:
                     if out_of_credits:
                         logger.warning(
                             "Web Search: Firecrawl out of credits; skipping %d remaining queries", remaining - 1
-                        )
-                        break
-                    if saturated and index < len(queries):
-                        logger.info(
-                            "Web Search: query %r found only postings over the run caps; skipping %d remaining queries",
-                            query,
-                            remaining - 1,
                         )
                         break
         except Exception as exc:

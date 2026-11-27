@@ -403,7 +403,7 @@ def test_careers_index_without_a_known_ats_is_dropped_unscraped(fake_web):
     assert fake_web.scrape_bodies == []
 
 
-def test_listing_cap_limits_boards_across_queries_and_stops_listing_only_queries(fake_web):
+def test_listing_cap_limits_boards_across_queries(fake_web):
     fake_web.search_results = {
         "a": ["https://jobs.ashbyhq.com/one"],
         "b": ["https://jobs.ashbyhq.com/two"],
@@ -415,7 +415,6 @@ def test_listing_cap_limits_boards_across_queries_and_stops_listing_only_queries
 
     assert [(j.company_slug, j.job_id) for j in jobs] == [("one", "1")]
     assert [call[:2] for call in fake_web.board_calls] == [("ashby", "one")]
-    assert [b["query"] for b in fake_web.search_bodies] == ["a", "b"]
 
 
 def test_zero_listing_cap_turns_expansion_off_without_detection_requests(fake_web):
@@ -682,7 +681,51 @@ def test_no_unsupported_site_warning_when_a_scraped_page_became_a_job(fake_web, 
     assert "unsupported site" not in caplog.text
 
 
-def test_ats_only_queries_stop_once_the_run_cap_is_full_even_with_scrape_budget_left(fake_web):
+def _unsupported_site_warnings(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if "unsupported site" in r.getMessage()]
+
+
+@pytest.mark.parametrize(
+    "result",
+    [_linkedin(1), "https://jobs.ashbyhq.com/acme"],
+    ids=["posting-page", "company-board"],
+)
+def test_no_unsupported_site_warning_for_results_an_earlier_query_already_returned(fake_web, caplog, result):
+    fake_web.search_results = {"a": [result], "b": [result]}
+    fake_web.pages = {_linkedin(1): _posting_page()}
+    fake_web.boards = {("ashby", "acme"): ["1"]}
+
+    with caplog.at_level(logging.WARNING):
+        jobs = _run(_ctx(queries=["a", "b"]))
+
+    assert len(jobs) == 1
+    assert _unsupported_site_warnings(caplog) == []
+
+
+def test_repeated_page_without_posting_data_warns_for_every_query(fake_web, caplog):
+    fake_web.search_results = {"a": [_linkedin(1)], "b": [_linkedin(1)]}  # _linkedin(1) has no JobPosting
+
+    with caplog.at_level(logging.WARNING):
+        assert _run(_ctx(queries=["a", "b"])) == []
+
+    warnings = _unsupported_site_warnings(caplog)
+    assert len(warnings) == 2 and "'a'" in warnings[0] and "'b'" in warnings[1]
+    assert len(fake_web.scrape_bodies) == 1
+
+
+def test_no_unsupported_site_warning_when_a_cap_turned_the_postings_away(fake_web, caplog):
+    fake_web.search_results = {"a": [_linkedin(1)], "b": [_linkedin(2)]}
+    fake_web.pages = {_linkedin(i): _posting_page() for i in (1, 2)}
+
+    with caplog.at_level(logging.INFO):
+        jobs = _run(_ctx(queries=["a", "b"], max_scrapes_per_run=1))
+
+    assert [j.job_id for j in jobs] == ["1"]
+    assert _unsupported_site_warnings(caplog) == []
+    assert "'b' had postings over the run caps" in caplog.text
+
+
+def test_full_run_cap_stops_fetches_but_not_searches_while_scrape_budget_is_left(fake_web, caplog):
     fake_web.search_results = {
         "a": [f"https://boards.greenhouse.io/acme/jobs/{i}" for i in (1, 2)],
         "b": ["https://boards.greenhouse.io/acme/jobs/3"],
@@ -692,13 +735,22 @@ def test_ats_only_queries_stop_once_the_run_cap_is_full_even_with_scrape_budget_
         f"https://boards-api.greenhouse.io/v1/boards/acme/jobs/{i}": _greenhouse_payload(str(i)) for i in range(1, 5)
     }
 
-    jobs = _run(_ctx(queries=["a", "b", "c"], max_results_per_run=2))
+    with caplog.at_level(logging.INFO):
+        jobs = _run(_ctx(queries=["a", "b", "c"], max_results_per_run=2))
 
     assert sorted(j.job_id for j in jobs) == ["1", "2"]
-    assert [b["query"] for b in fake_web.search_bodies] == ["a", "b"]
+    assert len(fake_web.ats_requests) == 2
+    # Later queries could still return pages or boards, which have their own caps.
+    assert [b["query"] for b in fake_web.search_bodies] == ["a", "b", "c"]
+    assert "'b' had postings over the run caps" in caplog.text
 
 
-def test_mixed_queries_keep_running_while_one_kind_still_has_budget(fake_web):
+@pytest.mark.parametrize(
+    "queries",
+    [["ats", "linkedin", "more-ats"], ["ats", "more-ats", "linkedin"]],
+    ids=["capped-query-last", "capped-query-before-linkedin"],
+)
+def test_mixed_queries_keep_running_while_one_kind_still_has_budget(fake_web, queries):
     fake_web.search_results = {
         "ats": ["https://boards.greenhouse.io/acme/jobs/1"],
         "more-ats": ["https://boards.greenhouse.io/acme/jobs/2"],
@@ -707,7 +759,7 @@ def test_mixed_queries_keep_running_while_one_kind_still_has_budget(fake_web):
     fake_web.ats = {"https://boards-api.greenhouse.io/v1/boards/acme/jobs/1": _greenhouse_payload("1")}
     fake_web.pages = {_linkedin(1): _posting_page()}
 
-    jobs = _run(_ctx(queries=["ats", "linkedin", "more-ats"], max_results_per_run=1))
+    jobs = _run(_ctx(queries=queries, max_results_per_run=1))
 
     assert {j.ats_platform for j in jobs} == {"greenhouse", "linkedin"}
 
