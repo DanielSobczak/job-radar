@@ -1,14 +1,27 @@
 .git
 .gitignore
+.github
 .venv
 __pycache__/
 *.pyc
 .DS_Store
 .env
+.claude
+.scratch
+.pytest_cache
+.coverage
+coverage.xml
 data/
+*.db
+*.db-shm
+*.db-wal
+logs/
 reports/
 notes/
 tmp/
+# User profiles stay out of images; only the templates go in.
+profiles/*
+!profiles/example
 web/node_modules/
 web/.next/
 web/out/

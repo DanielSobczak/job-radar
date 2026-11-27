@@ -117,6 +117,61 @@ launchctl load ~/Library/LaunchAgents/com.jobradar.plist
 
 ---
 
+## Synology NAS (Docker, Home Network Only)
+
+One container on the NAS runs the published production image (`Dockerfile`) and updates itself when you release. No SSH is needed. Menu names below are from DSM 7.2's Container Manager and Task Scheduler.
+
+The app has no login, so keep it on the home network. Don't add router port forwarding, QuickConnect or a reverse proxy rule for it.
+
+### How a release reaches the NAS
+
+1. Run `make release V=0.2.0`. It works on any branch, needs a clean working tree, and tags the current commit `v0.2.0`, then pushes the tag to `RELEASE_REMOTE` (default `fork`).
+2. `.github/workflows/release.yml` runs CI on that commit. If CI passes, it publishes `ghcr.io/<owner>/<repo>:v0.2.0` and `:latest` for `linux/amd64`.
+3. Within 15 minutes, the NAS task pulls `latest` and recreates the container. A Scheduled Run cut off by the restart is caught up afterwards. A Manual Run has to be started again.
+
+**Roll back:** go to GitHub → Actions → Release, open the older tag's run and choose **Re-run all jobs**. That moves `latest` back, and the NAS follows on its next check. To pin a version instead, set `JOB_RADAR_IMAGE=ghcr.io/<owner>/<repo>:v0.1.0` in the NAS `.env` and run the task.
+
+### One-time setup on GitHub
+
+After the first release run, open the package (your GitHub profile → **Packages** → the repo's image → **Package settings**) and change its visibility to **Public**. The NAS then pulls it without logging in. The image holds only the code: no `.env`, keys, profiles or database.
+
+### One-time setup on the NAS
+
+1. **Package Center:** install **Container Manager**. It creates the `docker` shared folder.
+2. **File Station:** create `docker/job-radar`, and inside it the folders `data`, `profiles`, `reports` and `logs`.
+3. Upload `deploy/nas/docker-compose.yml` from this repo into `docker/job-radar`.
+4. Make a `.env` from `.env.example` with your keys, and upload it into `docker/job-radar` as `.env`. Finder hides dotfiles; press Cmd+Shift+. to show them.
+   - Leave `DATA_DIR`, `PROFILES_DIR` and `JOB_RADAR_SCHEDULER` unset. The image sets the paths, and this instance should run the Schedule.
+5. **Control Panel → Task Scheduler → Create → Scheduled Task → User-defined script:**
+   - **General:** task name `Update Job Radar`, user `root`.
+   - **Schedule:** run daily, first run time `00:00`, every `15` minutes, last run time `23:45`.
+   - **Task Settings:** turn on "Send run details by email" and "only when the script terminates abnormally". This needs Control Panel → Notification → Email to be set up. Then set the script:
+
+     ```sh
+     set -e
+     cd /volume1/docker/job-radar
+     if /usr/local/bin/docker compose version >/dev/null 2>&1; then
+       compose="/usr/local/bin/docker compose"
+     else
+       compose="/usr/local/bin/docker-compose"
+     fi
+     $compose pull --quiet
+     $compose up -d
+     /usr/local/bin/docker image prune -f
+     ```
+
+6. Select the task and click **Run**. The first pull takes a minute or two. Afterwards, **Container Manager → Container** shows `job-radar` as healthy, and that's where its logs are.
+7. Open `http://<nas-ip>:8000`. The setup wizard starts on the first visit. If the DSM firewall is on, allow TCP 8000 from your local subnet.
+8. **Backups:** add a daily snapshot of the `docker` shared folder (Snapshot Replication), or a Hyper Backup task that includes `docker/job-radar`.
+
+The task does nothing when `latest` hasn't changed. To deploy a release right away, select the task and click **Run**.
+
+### Development on the Mac
+
+The NAS is the instance that runs the Schedule. Set `JOB_RADAR_SCHEDULER=off` in the Mac's `.env` so `make dev` doesn't start a second weekly Run, which would spend credits twice and send duplicate Telegram messages.
+
+---
+
 ## Railway (Recommended for Online Deployment)
 
 Railway detects Python automatically and supports persistent volumes for SQLite.
@@ -404,4 +459,5 @@ make types     # Regenerate web/src/lib/api/types.ts from OpenAPI spec
 make build     # Build Next.js static export → web/out/
 make start     # Single production process at :8000
 make lint      # ESLint + TypeScript type check
+make release V=x.y.z  # Tag the current commit vx.y.z and push it; publishes the image
 ```

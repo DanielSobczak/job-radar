@@ -5,6 +5,8 @@ on:
   push:
     branches:
       - main
+  # The release workflow runs these same checks before it publishes an image.
+  workflow_call:
 
 jobs:
   backend-tests:

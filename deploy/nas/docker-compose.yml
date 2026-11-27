@@ -1,0 +1,19 @@
+# Job Radar on an always-on Docker host such as a Synology NAS, reachable on the home network.
+# Put this file in the folder that holds the app's state, next to a .env made from
+# .env.example. Setup and updates: docs/DEPLOYMENT.md, "Synology NAS".
+name: job-radar
+
+services:
+  job-radar:
+    # Set JOB_RADAR_IMAGE in .env to pin a release, e.g. ghcr.io/danielsobczak/job-radar:v0.1.0
+    image: ${JOB_RADAR_IMAGE:-ghcr.io/danielsobczak/job-radar:latest}
+    container_name: job-radar
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./profiles:/app/profiles
+      - ./reports:/app/reports
+      - ./logs:/app/logs

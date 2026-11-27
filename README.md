@@ -67,6 +67,8 @@ On Windows, Docker Desktop is the recommended path. The compose setup enables po
 
 When running via Docker Compose, the API stores SQLite databases in a Docker named volume mounted at `/app/data` instead of the host `./data` directory. This keeps the code bind-mounted for hot reload, but avoids the severe SQLite write slowdown that can happen on macOS bind mounts. As a result, deleting `data/*.db` on the host does not reset the Docker-backed database; use `make clean-db` or `make clean-db-volume` instead.
 
+This compose setup is for development. To run Job Radar on an always-on home server such as a Synology NAS, use the production image instead, which updates itself when you `make release`. See [Synology NAS](docs/DEPLOYMENT.md#synology-nas-docker-home-network-only).
+
 ### Local Development
 
 ### 1. Prerequisites
