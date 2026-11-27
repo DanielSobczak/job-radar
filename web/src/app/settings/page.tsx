@@ -32,12 +32,14 @@ import {
   WandSparkles,
   Upload,
   ChevronRight,
-  Search
+  Search,
+  CalendarClock
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { AiLabel } from '@/components/ai/AiLabel'
 import { ModelAssignments } from '@/components/ai/ModelAssignments'
 import { WebSearchSettings } from '@/components/settings/WebSearchSettings'
+import { ScheduleSettings } from '@/components/settings/ScheduleSettings'
 import { useAiConfig } from '@/lib/ai/use-ai-config'
 
 export default function SettingsPage() {
@@ -242,7 +244,7 @@ export default function SettingsPage() {
               </Button>
               <Button 
                 onClick={handleSave} 
-                disabled={saving || loading || activeTab === 'ai' || activeTab === 'web_search'}
+                disabled={saving || loading || activeTab === 'ai' || activeTab === 'web_search' || activeTab === 'schedule'}
                 className="gap-2 bg-primary/90 hover:bg-primary shadow-lg border-primary/20 min-w-[120px] transition-all duration-300"
               >
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -405,6 +407,13 @@ export default function SettingsPage() {
                 <Search className="h-4 w-4" />
                 Web Search
               </TabsTrigger>
+              <TabsTrigger 
+                value="schedule" 
+                className="px-5 data-[state=active]:bg-background/60 data-[state=active]:shadow-sm data-[state=active]:text-primary transition-all duration-300 gap-2"
+              >
+                <CalendarClock className="h-4 w-4" />
+                Weekly run
+              </TabsTrigger>
             </TabsList>
             
             <TabsContent value="resume" className="flex-1 min-h-0 animate-in fade-in slide-in-from-top-2 duration-300 overflow-hidden flex flex-col">
@@ -493,6 +502,10 @@ export default function SettingsPage() {
 
             <TabsContent value="web_search" className="animate-in fade-in slide-in-from-top-2 duration-300">
               <WebSearchSettings onSaved={refreshYaml} />
+            </TabsContent>
+
+            <TabsContent value="schedule" className="animate-in fade-in slide-in-from-top-2 duration-300">
+              <ScheduleSettings />
             </TabsContent>
           </Tabs>
         </div>

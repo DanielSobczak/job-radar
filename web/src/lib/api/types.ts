@@ -741,6 +741,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/profile/{name}/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Schedule */
+        get: operations["get_schedule_api_profile__name__schedule_get"];
+        /**
+         * Update Schedule
+         * @description Save the weekly Schedule in the Profile's database (not in search_config.yaml).
+         */
+        put: operations["update_schedule_api_profile__name__schedule_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/profile/{name}/doc": {
         parameters: {
             query?: never;
@@ -2040,6 +2061,39 @@ export interface components {
             /** Count */
             count: number;
         };
+        /** ScheduleResponse */
+        ScheduleResponse: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Weekday
+             * @enum {string}
+             */
+            weekday: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
+            /** Time */
+            time: string;
+            /** Timezone */
+            timezone?: string | null;
+            /** Next Run At */
+            next_run_at?: string | null;
+        };
+        /**
+         * ScheduleSettings
+         * @description A Profile's weekly Schedule: a weekday and wall-clock time in an IANA timezone.
+         */
+        ScheduleSettings: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Weekday
+             * @enum {string}
+             */
+            weekday: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
+            /** Time */
+            time: string;
+            /** Timezone */
+            timezone: string;
+        };
         /** ScoreBreakdown */
         ScoreBreakdown: {
             /**
@@ -2071,13 +2125,6 @@ export interface components {
             apply_priority: "high" | "medium" | "low" | "skip";
             provenance?: components["schemas"]["ScoringProvenanceResponse"] | null;
         };
-        /** ScoringProvenanceResponse */
-        ScoringProvenanceResponse: {
-            /** Llm Provider */
-            llm_provider: string;
-            /** Model */
-            model: string;
-        };
         /** ScoreBreakdownDimensions */
         ScoreBreakdownDimensions: {
             /**
@@ -2100,6 +2147,13 @@ export interface components {
              * @default 0
              */
             growth_potential: number;
+        };
+        /** ScoringProvenanceResponse */
+        ScoringProvenanceResponse: {
+            /** Llm Provider */
+            llm_provider: string;
+            /** Model */
+            model: string;
         };
         /** SkillCount */
         SkillCount: {
@@ -3933,6 +3987,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebSearchSettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_schedule_api_profile__name__schedule_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_schedule_api_profile__name__schedule_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleResponse"];
                 };
             };
             /** @description Validation Error */

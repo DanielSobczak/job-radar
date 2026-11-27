@@ -6,6 +6,8 @@ import types
 
 # Keep test runs out of the real logs/ debug file (src/log_file.py).
 os.environ["JOB_RADAR_LOG_FILE"] = ""
+# Keep the Schedule loop from starting real Runs against real Profiles.
+os.environ["JOB_RADAR_SCHEDULER"] = "off"
 
 from fastapi.testclient import TestClient
 import pytest

@@ -53,6 +53,10 @@ If you want mocked applications to persist across future snapshot rebuilds, seed
 
 ---
 
+## Scheduled Runs
+
+A Profile can opt in to a weekly Schedule on **Settings → Weekly run**. Scheduled Runs are started by a loop inside the API server (it checks at startup and then every 60 seconds), so they only happen while the API server is running. If the server was down at the scheduled time, one catch-up Run starts after it is back. Set `JOB_RADAR_SCHEDULER=off` to turn the loop off. The scheduler assumes a single API process: do not run several API workers or servers against the same data directory.
+
 ## Local Production Mode
 
 Single uvicorn process serves both the API and the Next.js static build. Useful for running as a background service.
@@ -386,6 +390,7 @@ Browser will show a native Basic Auth prompt. For a single-user tool, this is su
 | `TELEGRAM_BOT_TOKEN` | No | — | Telegram notifications (optional) |
 | `TELEGRAM_CHAT_ID` | No | — | Telegram chat ID (optional) |
 | `FIRECRAWL_API_KEY` | No | — | Web Search provider (optional); each run spends Firecrawl credits |
+| `JOB_RADAR_SCHEDULER` | No | `on` | Set to `off` to stop the API server's Schedule loop, which starts Scheduled Runs (weekly Runs) |
 | `NEXT_PUBLIC_API_URL` | No | `""` | API base URL for frontend (empty = same origin) |
 
 ---

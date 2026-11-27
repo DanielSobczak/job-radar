@@ -3,7 +3,8 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 import yaml
 from api.deps import PROFILES_DIR
-from api.models import ProfileContent, WebSearchSettings, WebSearchSettingsResponse
+from api import scheduler
+from api.models import ProfileContent, ScheduleResponse, ScheduleSettings, WebSearchSettings, WebSearchSettingsResponse
 from src.providers.web_search import WebSearchProvider, runtime_settings
 
 router = APIRouter()
@@ -107,6 +108,24 @@ def update_web_search_settings(name: str, body: WebSearchSettings):
         encoding="utf-8",
     )
     return _web_search_response(config)
+
+
+def _require_profile_dir(name: str) -> None:
+    if not (PROFILES_DIR / name).is_dir():
+        raise HTTPException(status_code=404, detail=f"Profile '{name}' not found")
+
+
+@router.get("/profile/{name}/schedule", response_model=ScheduleResponse)
+def get_schedule(name: str):
+    _require_profile_dir(name)
+    return scheduler.read_schedule(name)
+
+
+@router.put("/profile/{name}/schedule", response_model=ScheduleResponse)
+def update_schedule(name: str, body: ScheduleSettings):
+    """Save the weekly Schedule in the Profile's database (not in search_config.yaml)."""
+    _require_profile_dir(name)
+    return scheduler.write_schedule(name, body.model_dump())
 
 
 @router.get("/profile/{name}/doc", response_model=ProfileContent)
