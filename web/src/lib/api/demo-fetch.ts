@@ -55,6 +55,7 @@ const DEMO_SCHEDULE: components['schemas']['ScheduleResponse'] = {
   time: '07:00',
   timezone: null,
   next_run_at: null,
+  last_run: null,
 }
 
 const jsonCache = new Map<string, Promise<unknown>>()

@@ -13,6 +13,7 @@ import type { components } from '@/lib/api/types'
 
 type ScheduleResponse = components['schemas']['ScheduleResponse']
 type Weekday = ScheduleResponse['weekday']
+type LastRun = NonNullable<ScheduleResponse['last_run']>
 
 const WEEKDAYS: { value: Weekday; label: string }[] = [
   { value: 'monday', label: 'Monday' },
@@ -44,6 +45,45 @@ function formatDue(iso: string, timezone: string | null | undefined): string {
   } catch {
     return iso
   }
+}
+
+function formatWhen(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleString('en-GB', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+function countLabel(count: number | null | undefined, noun: string): string | null {
+  return typeof count === 'number' ? `${count} ${noun}` : null
+}
+
+/** Shows how the last Scheduled Run ended: its time, then counts, the error, or that it was stopped. */
+function LastRunSummary({ run }: { run: LastRun | null | undefined }) {
+  if (!run) {
+    return (
+      <div>
+        <span className="text-muted-foreground">Last run: </span>none yet
+      </div>
+    )
+  }
+  const when = formatWhen(run.finished_at)
+  const counts = [countLabel(run.new_jobs, 'new postings'), countLabel(run.scored, 'scored')].filter(Boolean)
+  return (
+    <div>
+      <span className="text-muted-foreground">Last run: </span>
+      {run.status === 'done' && (
+        <span>
+          {when}, finished{counts.length ? `: ${counts.join(', ')}` : ''}
+        </span>
+      )}
+      {run.status === 'error' && (
+        <span className="text-destructive">
+          {when}, failed{run.error ? `: ${run.error}` : ''}
+        </span>
+      )}
+      {run.status === 'cancelled' && <span>{when}, stopped</span>}
+    </div>
+  )
 }
 
 /** Edits the profile's weekly Schedule: the day and time a Scheduled Run starts. */
@@ -155,6 +195,7 @@ export function ScheduleSettings() {
             ? formatDue(settings.next_run_at, settings.timezone)
             : 'not scheduled'}
         </div>
+        <LastRunSummary run={settings.last_run} />
       </div>
 
       <Button onClick={save} disabled={saving || !timeValid} className="gap-2">

@@ -28,6 +28,7 @@ SCHEDULER_ENV = "JOB_RADAR_SCHEDULER"
 
 _SCHEDULE_KEY = "schedule"
 _LAST_DONE_SLOT_KEY = "schedule.last_done_slot"
+_LAST_RUN_KEY = "schedule.last_run"
 _DEFAULT_SCHEDULE = {"enabled": False, "weekday": "monday", "time": "07:00", "timezone": None}
 _ENDED = {"done", "error", "cancelled"}
 
@@ -92,7 +93,37 @@ def _mark_slot_done(store, slot: datetime) -> None:
     store.set_metadata(_LAST_DONE_SLOT_KEY, slot.astimezone(UTC).isoformat())
 
 
-def _response(schedule: dict, last_done: datetime | None, now: datetime) -> dict:
+def _load_last_run(store) -> dict | None:
+    raw = store.get_metadata(_LAST_RUN_KEY)
+    return json.loads(raw) if raw else None
+
+
+def _count(stats: dict | None, key: str) -> int | None:
+    value = (stats or {}).get(key)
+    return value if isinstance(value, int) else None
+
+
+def _outcome(status: str, started_at: datetime, finished_at: datetime, stats: dict | None, error: str | None) -> dict:
+    """The recorded result of a Scheduled Run. Counts are null when the Run's stats don't have them."""
+    return {
+        "started_at": started_at.isoformat(),
+        "finished_at": finished_at.isoformat(),
+        "status": status,
+        "new_jobs": _count(stats, "new_jobs"),
+        "scored": _count(stats, "scored"),
+        "good_matches": _count(stats, "good_matches"),
+        "error": error,
+    }
+
+
+def _settle_slot(store, slot: datetime, outcome: dict) -> dict:
+    """A Scheduled Run for `slot` has ended: remember its outcome and count the slot as done."""
+    store.set_metadata(_LAST_RUN_KEY, json.dumps(outcome))
+    _mark_slot_done(store, slot)
+    return outcome
+
+
+def _response(schedule: dict, last_done: datetime | None, now: datetime, last_run: dict | None = None) -> dict:
     next_run_at = None
     if schedule["enabled"] and schedule["timezone"]:
         pending = _pending_slot(schedule, last_done, now)
@@ -103,6 +134,7 @@ def _response(schedule: dict, last_done: datetime | None, now: datetime) -> dict
         "time": schedule["time"],
         "timezone": schedule["timezone"],
         "next_run_at": next_run_at.isoformat() if next_run_at else None,
+        "last_run": last_run,
     }
 
 
@@ -111,7 +143,7 @@ def read_schedule(profile: str) -> dict:
     if not _database_exists(profile):
         return _response(_DEFAULT_SCHEDULE, None, _now())
     store = deps.get_store(profile)
-    return _response(_load_schedule(store), _load_last_done_slot(store), _now())
+    return _response(_load_schedule(store), _load_last_done_slot(store), _now(), _load_last_run(store))
 
 
 def write_schedule(profile: str, settings: dict) -> dict:
@@ -126,7 +158,7 @@ def write_schedule(profile: str, settings: dict) -> dict:
         effective_from = now.isoformat()
     new = {**settings, "effective_from": effective_from}
     store.set_metadata(_SCHEDULE_KEY, json.dumps(new))
-    return _response(new, _load_last_done_slot(store), now)
+    return _response(new, _load_last_done_slot(store), now, _load_last_run(store))
 
 
 # --- the scheduler --------------------------------------------------------
@@ -147,8 +179,8 @@ class Scheduler:
     """Decides, for every Profile, whether a Scheduled Run starts at a given moment."""
 
     def __init__(self) -> None:
-        # profile -> (run_id, slot) of the Scheduled Run this process has in flight.
-        self._in_flight: dict[str, tuple[str, datetime]] = {}
+        # profile -> (run_id, slot, started_at) of the Scheduled Run this process has in flight.
+        self._in_flight: dict[str, tuple[str, datetime, datetime]] = {}
 
     async def tick(self, now: datetime) -> None:
         await asyncio.gather(*(self._tick_profile_safely(name, now) for name in _profiles_with_database()))
@@ -161,7 +193,7 @@ class Scheduler:
 
     async def _tick_profile(self, profile: str, now: datetime) -> None:
         store = deps.get_store(profile)
-        if not self._finish_in_flight(profile, store):
+        if not self._finish_in_flight(profile, store, now):
             return
 
         schedule = _load_schedule(store)
@@ -178,26 +210,26 @@ class Scheduler:
         problem = self._launch_problem(profile, sources)
         if problem:
             logger.warning("Scheduled Run for '%s' not started: %s", profile, problem)
-            _mark_slot_done(store, slot)
+            _settle_slot(store, slot, _outcome("error", now, now, None, problem))
             return
         try:
             run_id = await bg.launch_pipeline(profile=profile, sources=sources, dry_run=False)
         except RuntimeError:
             return  # a Run started meanwhile; try again next tick
-        self._in_flight[profile] = (run_id, slot)
+        self._in_flight[profile] = (run_id, slot, now)
 
-    def _finish_in_flight(self, profile: str, store) -> bool:
+    def _finish_in_flight(self, profile: str, store, now: datetime) -> bool:
         """Settle this process's Scheduled Run for the Profile. False while it is still running."""
         record = self._in_flight.get(profile)
         if record is None:
             return True
-        run_id, slot = record
+        run_id, slot, started_at = record
         state = bg.get_status(run_id)
         if state is not None and state["status"] == "running":
             return False
         del self._in_flight[profile]
         if state is not None and state["status"] in _ENDED:
-            _mark_slot_done(store, slot)
+            _settle_slot(store, slot, _outcome(state["status"], started_at, now, state.get("stats"), state.get("error")))
         return True
 
     @staticmethod
