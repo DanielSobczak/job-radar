@@ -605,6 +605,167 @@ def test_an_interrupted_run_leaves_the_previous_outcome_in_place(api_client, def
     assert last_run(api_client) == previous
 
 
+# --- Telegram messages ---------------------------------------------------
+
+TELEGRAM_ON = "output:\n  telegram:\n    enabled: true\n"
+
+
+@pytest.fixture
+def telegram(monkeypatch):
+    """A fake Telegram sender that records the plain-text messages the scheduler sends."""
+    sent: list[str] = []
+
+    async def fake_send(text):
+        sent.append(text)
+
+    monkeypatch.setattr(scheduler_module, "send_telegram_text", fake_send)
+    return sent
+
+
+@pytest.fixture
+def telegram_profile(profiles, launcher):
+    return add_profile(profiles, "default", config=TELEGRAM_ON)
+
+
+def run_to_end(api_client, launcher, *, status="done", error=None, stats=None):
+    save(api_client)
+    scheduler = Scheduler()
+    tick(scheduler, MONDAY_SLOT)
+    launcher.finish("run-1", status=status, error=error, stats=stats)
+    tick(scheduler, MONDAY_SLOT + timedelta(minutes=5))
+
+
+def test_a_quiet_run_sends_a_summary_naming_the_profile_and_counts(
+    api_client, telegram_profile, clock, launcher, telegram
+):
+    run_to_end(api_client, launcher, stats={"new_jobs": 37, "scored": 4, "good_matches": 0})
+
+    assert telegram == ["Job Radar — weekly run for default: no new matches (37 new postings, 4 scored)"]
+
+
+def test_a_run_with_good_matches_sends_no_summary(api_client, telegram_profile, clock, launcher, telegram):
+    run_to_end(api_client, launcher, stats={"new_jobs": 37, "scored": 4, "good_matches": 2})
+
+    assert telegram == []
+
+
+def test_a_done_run_without_a_good_matches_count_sends_nothing(api_client, telegram_profile, clock, launcher, telegram):
+    run_to_end(api_client, launcher, stats={"new_jobs": 3})
+
+    assert telegram == []
+
+
+def test_a_failed_run_sends_an_alert_with_the_profile_and_error(
+    api_client, telegram_profile, clock, launcher, telegram
+):
+    run_to_end(api_client, launcher, status="error", error="Scoring failed: out of credit")
+
+    assert telegram == ["Job Radar — weekly run for default failed: Scoring failed: out of credit"]
+
+
+def test_a_long_error_is_cut_short_in_the_alert(api_client, telegram_profile, clock, launcher, telegram):
+    run_to_end(api_client, launcher, status="error", error="x" * 10_000)
+
+    assert len(telegram) == 1
+    assert "default" in telegram[0]
+    assert len(telegram[0]) < 1000
+
+
+def test_a_failed_ai_check_sends_an_alert(api_client, telegram_profile, clock, launcher, telegram, no_ai_key):
+    save(api_client)
+    tick(Scheduler(), MONDAY_SLOT)
+
+    assert launcher.launches == []
+    assert len(telegram) == 1
+    assert telegram[0].startswith("Job Radar — weekly run for default failed: ")
+    assert "AI" in telegram[0]
+
+
+def test_an_empty_default_provider_selection_sends_an_alert(
+    api_client, telegram_profile, clock, launcher, telegram, monkeypatch
+):
+    save(api_client)
+    monkeypatch.setattr(scheduler_module, "get_all_info", lambda config=None: [])
+    tick(Scheduler(), MONDAY_SLOT)
+
+    assert len(telegram) == 1
+    assert "default failed" in telegram[0]
+    assert "Job Providers" in telegram[0]
+
+
+def test_a_cancelled_run_sends_nothing(api_client, telegram_profile, clock, launcher, telegram):
+    run_to_end(api_client, launcher, status="cancelled", stats={"new_jobs": 1, "scored": 0, "good_matches": 0})
+
+    assert telegram == []
+
+
+def test_a_run_cut_off_by_a_shutdown_sends_nothing(api_client, telegram_profile, clock, launcher, telegram):
+    save(api_client)
+    tick(Scheduler(), MONDAY_SLOT)
+    launcher.forget_all_runs()
+    tick(Scheduler(), MONDAY_SLOT + timedelta(minutes=5))  # a fresh process; the old Run is unknown
+
+    assert telegram == []
+
+
+@pytest.mark.parametrize("config", ["keywords: {}\n", "output:\n  telegram:\n    enabled: false\n"])
+def test_nothing_is_sent_when_the_profiles_telegram_is_off(api_client, profiles, clock, launcher, telegram, config):
+    add_profile(profiles, "default", config=config)
+
+    run_to_end(api_client, launcher, status="error", error="boom")
+
+    assert telegram == []
+    assert last_run(api_client)["status"] == "error"
+
+
+def test_nothing_is_sent_without_telegram_credentials(
+    api_client, telegram_profile, clock, launcher, monkeypatch
+):
+    import httpx
+
+    requests: list[httpx.Request] = []
+    real_client = httpx.AsyncClient
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: real_client(*a, **{**k, "transport": httpx.MockTransport(handler)}))
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+
+    run_to_end(api_client, launcher, stats={"new_jobs": 1, "scored": 1, "good_matches": 0})
+
+    assert requests == []
+    assert last_run(api_client)["status"] == "done"
+
+
+def test_a_telegram_failure_does_not_unsettle_the_slot(api_client, telegram_profile, clock, launcher, monkeypatch):
+    async def broken(text):
+        raise RuntimeError("telegram down")
+
+    monkeypatch.setattr(scheduler_module, "send_telegram_text", broken)
+
+    run_to_end(api_client, launcher, stats={"new_jobs": 1, "scored": 1, "good_matches": 0})
+
+    assert last_run(api_client)["status"] == "done"
+    tick(Scheduler(), MONDAY_SLOT + timedelta(hours=1))
+    assert len(launcher.launches) == 1
+
+
+def test_manual_runs_send_no_scheduler_messages(api_client, telegram_profile, clock, launcher, telegram):
+    save(api_client)
+    scheduler = Scheduler()
+    manual = launcher.start_manual_run("default")
+    tick(scheduler, MONDAY_SLOT)  # slot due, but a Manual Run is active
+    launcher.finish(manual, status="error", error="boom")
+    tick(scheduler, MONDAY_SLOT + timedelta(minutes=1))  # the Scheduled Run starts now
+    assert telegram == []
+    launcher.finish("run-1", status="done", stats={"new_jobs": 2, "scored": 1, "good_matches": 1})
+    tick(scheduler, MONDAY_SLOT + timedelta(minutes=9))
+    assert telegram == []
+
+
 # --- background loop -----------------------------------------------------
 
 

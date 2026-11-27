@@ -19,6 +19,7 @@ from api.llm_errors import require_scoring_config
 from api.routers import pipeline as pipeline_router
 from fastapi import HTTPException
 from src.providers import get_all_info
+from src.reporter import send_telegram_text
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +124,36 @@ def _settle_slot(store, slot: datetime, outcome: dict) -> dict:
     return outcome
 
 
+_ERROR_LIMIT = 500  # keeps the alert well under Telegram's 4096-character cap
+
+
+def _telegram_message(profile: str, outcome: dict) -> str | None:
+    """What a finished Scheduled Run reports on Telegram, or None when it stays silent."""
+    if outcome["status"] == "error":
+        error = (outcome["error"] or "unknown error").strip()
+        if len(error) > _ERROR_LIMIT:
+            error = error[:_ERROR_LIMIT].rstrip() + "…"
+        return f"Job Radar — weekly run for {profile} failed: {error}"
+    if outcome["status"] == "done" and outcome["good_matches"] == 0:
+        new_jobs = outcome["new_jobs"] or 0
+        scored = outcome["scored"] or 0
+        return f"Job Radar — weekly run for {profile}: no new matches ({new_jobs} new postings, {scored} scored)"
+    return None  # cancelled Runs, and Runs whose top matches the pipeline already sent
+
+
+async def _notify(profile: str, outcome: dict) -> None:
+    """Send the Run's Telegram message when the Profile has Telegram on. Never raises."""
+    try:
+        config = pipeline_router._load_profile_config(profile)
+        if not ((config.get("output") or {}).get("telegram") or {}).get("enabled", False):
+            return
+        message = _telegram_message(profile, outcome)
+        if message:
+            await send_telegram_text(message)
+    except Exception:
+        logger.exception("Telegram message for Scheduled Run of '%s' failed", profile)
+
+
 def _response(schedule: dict, last_done: datetime | None, now: datetime, last_run: dict | None = None) -> dict:
     next_run_at = None
     if schedule["enabled"] and schedule["timezone"]:
@@ -193,7 +224,7 @@ class Scheduler:
 
     async def _tick_profile(self, profile: str, now: datetime) -> None:
         store = deps.get_store(profile)
-        if not self._finish_in_flight(profile, store, now):
+        if not await self._finish_in_flight(profile, store, now):
             return
 
         schedule = _load_schedule(store)
@@ -210,7 +241,8 @@ class Scheduler:
         problem = self._launch_problem(profile, sources)
         if problem:
             logger.warning("Scheduled Run for '%s' not started: %s", profile, problem)
-            _settle_slot(store, slot, _outcome("error", now, now, None, problem))
+            outcome = _settle_slot(store, slot, _outcome("error", now, now, None, problem))
+            await _notify(profile, outcome)
             return
         try:
             run_id = await bg.launch_pipeline(profile=profile, sources=sources, dry_run=False)
@@ -218,7 +250,7 @@ class Scheduler:
             return  # a Run started meanwhile; try again next tick
         self._in_flight[profile] = (run_id, slot, now)
 
-    def _finish_in_flight(self, profile: str, store, now: datetime) -> bool:
+    async def _finish_in_flight(self, profile: str, store, now: datetime) -> bool:
         """Settle this process's Scheduled Run for the Profile. False while it is still running."""
         record = self._in_flight.get(profile)
         if record is None:
@@ -229,7 +261,10 @@ class Scheduler:
             return False
         del self._in_flight[profile]
         if state is not None and state["status"] in _ENDED:
-            _settle_slot(store, slot, _outcome(state["status"], started_at, now, state.get("stats"), state.get("error")))
+            outcome = _settle_slot(
+                store, slot, _outcome(state["status"], started_at, now, state.get("stats"), state.get("error"))
+            )
+            await _notify(profile, outcome)
         return True
 
     @staticmethod
