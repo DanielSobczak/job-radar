@@ -274,3 +274,28 @@ async def send_telegram(
                 logger.warning("Telegram API error: %d %s", resp.status_code, resp.text)
     except Exception as e:
         logger.warning("Telegram send failed: %s", e)
+
+
+async def send_telegram_text(text: str) -> None:
+    """Send a plain-text message (no Markdown parsing). Silently skips if not configured."""
+    import httpx
+
+    bot_token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID")
+
+    if not bot_token or not chat_id:
+        logger.debug("Telegram not configured — skipping")
+        return
+
+    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    payload = {"chat_id": chat_id, "text": text, "disable_web_page_preview": True}
+
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(url, json=payload, timeout=10)
+            if resp.status_code == 200:
+                logger.info("Telegram text message sent")
+            else:
+                logger.warning("Telegram API error: %d %s", resp.status_code, resp.text)
+    except Exception as e:
+        logger.warning("Telegram send failed: %s", e)

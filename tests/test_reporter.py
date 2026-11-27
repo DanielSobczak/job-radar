@@ -1,4 +1,10 @@
-from src.reporter import _format_fit_category, _format_normalization_audit
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from src.reporter import _format_fit_category, _format_normalization_audit, send_telegram_text
 
 
 def test_format_normalization_audit_formats_changed_fields():
@@ -39,3 +45,65 @@ def test_format_fit_category_maps_user_facing_labels():
     assert _format_fit_category("conditional_fit") == "Conditional fit"
     assert _format_fit_category("strategic_exception") == "Strategic exception"
     assert _format_fit_category("") == ""
+
+
+# --- plain-text Telegram send ---------------------------------------------
+
+
+@pytest.fixture
+def telegram_requests(monkeypatch):
+    """Fakes the HTTP layer; records every request the reporter makes."""
+    requests: list[httpx.Request] = []
+    real_client = httpx.AsyncClient
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    def factory(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", factory)
+    return requests
+
+
+def test_plain_text_send_posts_the_text_without_a_parse_mode(monkeypatch, telegram_requests):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tok")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
+
+    asyncio.run(send_telegram_text("Job Radar - weekly run for my_profile*: boom_"))
+
+    assert len(telegram_requests) == 1
+    request = telegram_requests[0]
+    assert str(request.url) == "https://api.telegram.org/bottok/sendMessage"
+    body = json.loads(request.content)
+    assert body["chat_id"] == "42"
+    assert body["text"] == "Job Radar - weekly run for my_profile*: boom_"
+    assert "parse_mode" not in body
+
+
+@pytest.mark.parametrize("missing", ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"])
+def test_plain_text_send_is_skipped_when_a_credential_is_missing(monkeypatch, telegram_requests, missing):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tok")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
+    monkeypatch.delenv(missing)
+
+    asyncio.run(send_telegram_text("hello"))
+
+    assert telegram_requests == []
+
+
+def test_plain_text_send_swallows_network_failures(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tok")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
+    real_client = httpx.AsyncClient
+
+    def boom(request):
+        raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda *a, **k: real_client(*a, **{**k, "transport": httpx.MockTransport(boom)})
+    )
+
+    asyncio.run(send_telegram_text("hello"))  # must not raise

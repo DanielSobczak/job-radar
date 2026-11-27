@@ -234,3 +234,67 @@ def _make_raw_job() -> RawJob:
         posted_at="2026-04-10T08:00:00",
         fetched_at="2026-04-10T08:05:00",
     )
+
+
+def _scoring_response(score: int) -> str:
+    return (
+        f'{{"fit_score": {score}, "reasoning": "ok", "breakdown": {{"tech_stack_match": {score}, '
+        f'"seniority_match": {score}, "remote_location_fit": {score}, "growth_potential": {score}}}, '
+        '"key_matches": [], "red_flags": [], "apply_priority": "medium", "skip_reason": "none", '
+        '"missing_skills": [], "salary_info": {}, "is_sparse": false}'
+    )
+
+
+def _run_scored_pipeline(monkeypatch, tmp_path, capsys, jobs, scores):
+    from src.llm import set_adapter_override
+    from tests.fake_llm import FakeLLMAdapter
+
+    _prepare_workspace(tmp_path, monkeypatch)
+    monkeypatch.setitem(main_module.PROVIDER_REGISTRY, "stub", _StubProvider(jobs))
+    config = {"keywords": {"title_patterns": ["Engineer"]}, "scoring": {"batch_size": 1, "min_request_interval_seconds": 0}}
+    monkeypatch.setattr(main_module, "load_config", lambda _: config)
+    monkeypatch.setattr(main_module, "load_companies", lambda _: {})
+    monkeypatch.setattr(main_module, "load_profile_doc", lambda _: "Profile doc")
+    monkeypatch.setattr(main_module, "should_hydrate_description", lambda _: False)
+    monkeypatch.setattr(main_module, "check_scoring_config", lambda *a, **k: None)
+    monkeypatch.setattr(sys, "argv", ["main.py", "--profile", "default", "--source", "stub", "--json-progress"])
+    set_adapter_override(FakeLLMAdapter([_scoring_response(s) for s in scores]))
+    try:
+        asyncio.run(main_module.run())
+    finally:
+        set_adapter_override(None)
+    done = json.loads(capsys.readouterr().out.splitlines()[-1])["progress"]
+    assert done["name"] == "Done"
+    return done["stats"]
+
+
+def test_final_stats_count_only_scored_postings_at_or_above_the_minimum_score(monkeypatch, tmp_path, capsys):
+    template = _make_raw_job()
+    jobs = [replace(template, job_id="a"), replace(template, job_id="b")]
+
+    stats = _run_scored_pipeline(monkeypatch, tmp_path, capsys, jobs, scores=[80, 30])
+
+    assert stats["scored"] == 2
+    assert stats["good_matches"] == 1
+
+
+def test_final_stats_have_zero_good_matches_when_there_are_no_candidates(monkeypatch, tmp_path, capsys):
+    stats = _run_scored_pipeline(monkeypatch, tmp_path, capsys, [], scores=[])
+
+    assert stats["scored"] == 0
+    assert stats["good_matches"] == 0
+
+
+def test_dry_run_final_stats_have_no_good_matches(monkeypatch, tmp_path, capsys):
+    _prepare_workspace(tmp_path, monkeypatch)
+    monkeypatch.setitem(main_module.PROVIDER_REGISTRY, "stub", _StubProvider([_make_raw_job()]))
+    monkeypatch.setattr(main_module, "load_config", lambda _: {"keywords": {"title_patterns": ["Engineer"]}})
+    monkeypatch.setattr(main_module, "load_companies", lambda _: {})
+    monkeypatch.setattr(main_module, "load_profile_doc", lambda _: "Profile doc")
+    monkeypatch.setattr(main_module, "should_hydrate_description", lambda _: False)
+    monkeypatch.setattr(sys, "argv", ["main.py", "--source", "stub", "--dry-run", "--json-progress"])
+
+    asyncio.run(main_module.run())
+
+    done = json.loads(capsys.readouterr().out.splitlines()[-1])["progress"]
+    assert "good_matches" not in done["stats"]
