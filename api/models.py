@@ -533,12 +533,24 @@ class ScheduleSettings(BaseModel):
         return value
 
 
+class ScheduleLastRun(BaseModel):
+    """How the last finished Scheduled Run went. Counts are null when unknown."""
+    started_at: str  # ISO 8601 with offset
+    finished_at: str
+    status: Literal["done", "error", "cancelled"]
+    new_jobs: Optional[int] = None
+    scored: Optional[int] = None
+    good_matches: Optional[int] = None
+    error: Optional[str] = None
+
+
 class ScheduleResponse(BaseModel):
     enabled: bool
     weekday: Weekday
     time: str
     timezone: Optional[str] = None  # null until the Schedule is first saved
     next_run_at: Optional[str] = None  # ISO 8601 with offset; null when disabled
+    last_run: Optional[ScheduleLastRun] = None  # null until a Scheduled Run has finished
 
 
 class CompanyEntry(BaseModel):

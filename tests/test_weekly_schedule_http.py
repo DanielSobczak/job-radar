@@ -74,8 +74,9 @@ class FakeLauncher:
         self.run_profile[run_id] = profile
         return run_id
 
-    def finish(self, run_id, status="done", error=None):
-        self.states[run_id] = {"status": status, "stats": {"new_jobs": 1}, "error": error}
+    def finish(self, run_id, status="done", error=None, stats=None):
+        stats = {"new_jobs": 1} if stats is None else stats
+        self.states[run_id] = {"status": status, "stats": stats, "error": error}
 
     def forget_all_runs(self):
         """Simulates a server restart: in-memory Run state is gone."""
@@ -484,6 +485,124 @@ def test_an_empty_default_provider_selection_launches_nothing_and_the_slot_count
     tick(scheduler, MONDAY_SLOT + timedelta(hours=1))
 
     assert launcher.launches == []
+
+
+# --- last outcome ----------------------------------------------------------
+
+
+def last_run(api_client, profile="default"):
+    return api_client.get(f"/api/profile/{profile}/schedule").json()["last_run"]
+
+
+def test_last_run_is_null_until_a_scheduled_run_finishes(api_client, default_profile, clock, launcher):
+    assert last_run(api_client) is None
+    save(api_client)
+    assert last_run(api_client) is None
+    tick(Scheduler(), MONDAY_SLOT)  # started, not finished
+    assert last_run(api_client) is None
+
+
+def test_a_done_run_records_times_and_counts(api_client, default_profile, clock, launcher):
+    save(api_client)
+    scheduler = Scheduler()
+    tick(scheduler, MONDAY_SLOT)
+    launcher.finish("run-1", stats={"new_jobs": 37, "candidates": 9, "scored": 4})
+    tick(scheduler, MONDAY_SLOT + timedelta(minutes=12))
+
+    outcome = last_run(api_client)
+    assert outcome == {
+        "started_at": "2026-11-30T06:00:00+00:00",
+        "finished_at": "2026-11-30T06:12:00+00:00",
+        "status": "done",
+        "new_jobs": 37,
+        "scored": 4,
+        "good_matches": None,
+        "error": None,
+    }
+    assert api_client.put("/api/profile/default/schedule", json=schedule_body()).json()["last_run"] == outcome
+
+
+def test_an_error_run_records_the_launcher_error(api_client, default_profile, clock, launcher):
+    save(api_client)
+    scheduler = Scheduler()
+    tick(scheduler, MONDAY_SLOT)
+    launcher.finish("run-1", status="error", error="Scoring failed: out of credit", stats={"new_jobs": 3})
+    tick(scheduler, MONDAY_SLOT + timedelta(minutes=2))
+
+    outcome = last_run(api_client)
+    assert outcome["status"] == "error"
+    assert outcome["error"] == "Scoring failed: out of credit"
+    assert outcome["new_jobs"] == 3
+    assert outcome["scored"] is None
+
+
+def test_a_stopped_run_records_a_cancelled_outcome(api_client, default_profile, clock, launcher):
+    save(api_client)
+    scheduler = Scheduler()
+    tick(scheduler, MONDAY_SLOT)
+    launcher.finish("run-1", status="cancelled")
+    tick(scheduler, MONDAY_SLOT + timedelta(minutes=1))
+
+    outcome = last_run(api_client)
+    assert outcome["status"] == "cancelled"
+    assert outcome["error"] is None
+    assert outcome["finished_at"] == "2026-11-30T06:01:00+00:00"
+
+
+def test_a_failed_ai_check_records_an_error_outcome_with_the_reason(
+    api_client, default_profile, clock, launcher, no_ai_key
+):
+    save(api_client)
+    tick(Scheduler(), MONDAY_SLOT)
+
+    outcome = last_run(api_client)
+    assert outcome["status"] == "error"
+    assert "AI not configured" in outcome["error"]
+    assert outcome["started_at"] == outcome["finished_at"] == "2026-11-30T06:00:00+00:00"
+    assert (outcome["new_jobs"], outcome["scored"], outcome["good_matches"]) == (None, None, None)
+
+
+def test_an_empty_default_provider_selection_records_an_error_outcome(
+    api_client, default_profile, clock, launcher, monkeypatch
+):
+    save(api_client)
+    monkeypatch.setattr(scheduler_module, "get_all_info", lambda config=None: [])
+    tick(Scheduler(), MONDAY_SLOT)
+
+    outcome = last_run(api_client)
+    assert outcome["status"] == "error"
+    assert "Job Providers" in outcome["error"]
+
+
+def test_the_last_outcome_survives_a_fresh_scheduler_on_the_same_store(api_client, default_profile, clock, launcher):
+    save(api_client)
+    scheduler = Scheduler()
+    tick(scheduler, MONDAY_SLOT)
+    launcher.finish("run-1", stats={"new_jobs": 5, "candidates": 5, "scored": 5})
+    tick(scheduler, MONDAY_SLOT + timedelta(minutes=9))
+    before = last_run(api_client)
+    assert before["status"] == "done"
+
+    tick(Scheduler(), MONDAY_SLOT + timedelta(minutes=10))  # a restarted server
+    assert last_run(api_client) == before
+
+
+def test_an_interrupted_run_leaves_the_previous_outcome_in_place(api_client, default_profile, clock, launcher):
+    save(api_client)
+    scheduler = Scheduler()
+    tick(scheduler, MONDAY_SLOT)
+    launcher.finish("run-1", stats={"new_jobs": 2, "candidates": 2, "scored": 2})
+    tick(scheduler, MONDAY_SLOT + timedelta(minutes=5))
+    previous = last_run(api_client)
+
+    next_slot = MONDAY_SLOT + timedelta(days=7)
+    tick(scheduler, next_slot)  # week two starts
+    launcher.forget_all_runs()  # the server stops mid-Run
+    assert last_run(api_client) == previous
+    tick(Scheduler(), next_slot + timedelta(minutes=3))  # the catch-up Run starts
+
+    assert len(launcher.launches) == 3
+    assert last_run(api_client) == previous
 
 
 # --- background loop -----------------------------------------------------

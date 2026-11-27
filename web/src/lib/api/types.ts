@@ -2061,6 +2061,29 @@ export interface components {
             /** Count */
             count: number;
         };
+        /**
+         * ScheduleLastRun
+         * @description How the last finished Scheduled Run went. Counts are null when unknown.
+         */
+        ScheduleLastRun: {
+            /** Started At */
+            started_at: string;
+            /** Finished At */
+            finished_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "done" | "error" | "cancelled";
+            /** New Jobs */
+            new_jobs?: number | null;
+            /** Scored */
+            scored?: number | null;
+            /** Good Matches */
+            good_matches?: number | null;
+            /** Error */
+            error?: string | null;
+        };
         /** ScheduleResponse */
         ScheduleResponse: {
             /** Enabled */
@@ -2076,6 +2099,7 @@ export interface components {
             timezone?: string | null;
             /** Next Run At */
             next_run_at?: string | null;
+            last_run?: components["schemas"]["ScheduleLastRun"] | null;
         };
         /**
          * ScheduleSettings
