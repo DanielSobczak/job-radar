@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { api } from '@/lib/api/client'
+import { errorDetail } from '@/lib/api/errors'
 import type { components } from '@/lib/api/types'
 
 type WebSearchSettingsResponse = components['schemas']['WebSearchSettingsResponse']
@@ -28,13 +29,6 @@ const CAPS: { key: CapKey; label: string; hint: string; min: number }[] = [
   { key: 'max_scrapes_per_run', label: 'Page scrapes per run', hint: 'Cap on non-ATS pages scraped (Firecrawl credits). 0 turns scraping off.', min: 0 },
   { key: 'max_listings_per_run', label: 'Company boards per run', hint: 'Cap on company boards expanded from listing pages (no Firecrawl credits). 0 turns expansion off.', min: 0 },
 ]
-
-function errorDetail(error: unknown, fallback: string): string {
-  const detail = (error as { detail?: unknown } | undefined)?.detail
-  if (typeof detail === 'string') return detail
-  if (Array.isArray(detail) && detail[0]?.msg) return String(detail[0].msg)
-  return fallback
-}
 
 /** Edits the profile's `providers.web_search` block in search_config.yaml. */
 export function WebSearchSettings({ onSaved }: { onSaved?: () => void }) {

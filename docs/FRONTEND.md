@@ -178,9 +178,11 @@ Curated ATS source management for the `local` provider.
 
 ### Settings `/settings`
 
-Two modes:
+Modes and tabs:
 - raw editing of profile files
 - guided edit flow that reuses saved wizard state
+- AI Models and Web Search settings tabs
+- Weekly run tab (`ScheduleSettings.tsx`): turn the Profile's weekly Schedule on or off, pick weekday, time and timezone, and see the next and last Scheduled Run
 
 ## Tracker Components
 
@@ -280,6 +282,7 @@ Current demo coverage includes:
 - `/api/applications`
 - `/api/applications/stats`
 - `/api/stats` and related stats payloads
+- `/api/profile/{name}/web-search` and `/api/profile/{name}/schedule` (saves are accepted but nothing is stored or run)
 
 Demo-specific behavior:
 - dates are rebased relative to the latest demo dataset timestamp

@@ -1,4 +1,3 @@
-import asyncio
 import json
 
 import httpx
@@ -68,11 +67,12 @@ def telegram_requests(monkeypatch):
     return requests
 
 
-def test_plain_text_send_posts_the_text_without_a_parse_mode(monkeypatch, telegram_requests):
+@pytest.mark.anyio
+async def test_plain_text_send_posts_the_text_without_a_parse_mode(monkeypatch, telegram_requests):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tok")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
 
-    asyncio.run(send_telegram_text("Job Radar - weekly run for my_profile*: boom_"))
+    await send_telegram_text("Job Radar - weekly run for my_profile*: boom_")
 
     assert len(telegram_requests) == 1
     request = telegram_requests[0]
@@ -84,17 +84,19 @@ def test_plain_text_send_posts_the_text_without_a_parse_mode(monkeypatch, telegr
 
 
 @pytest.mark.parametrize("missing", ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"])
-def test_plain_text_send_is_skipped_when_a_credential_is_missing(monkeypatch, telegram_requests, missing):
+@pytest.mark.anyio
+async def test_plain_text_send_is_skipped_when_a_credential_is_missing(monkeypatch, telegram_requests, missing):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tok")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
     monkeypatch.delenv(missing)
 
-    asyncio.run(send_telegram_text("hello"))
+    await send_telegram_text("hello")
 
     assert telegram_requests == []
 
 
-def test_plain_text_send_swallows_network_failures(monkeypatch):
+@pytest.mark.anyio
+async def test_plain_text_send_swallows_network_failures(monkeypatch):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tok")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
     real_client = httpx.AsyncClient
@@ -106,4 +108,4 @@ def test_plain_text_send_swallows_network_failures(monkeypatch):
         httpx, "AsyncClient", lambda *a, **k: real_client(*a, **{**k, "transport": httpx.MockTransport(boom)})
     )
 
-    asyncio.run(send_telegram_text("hello"))  # must not raise
+    await send_telegram_text("hello")  # must not raise

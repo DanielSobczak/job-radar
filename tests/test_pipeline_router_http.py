@@ -118,7 +118,7 @@ def _write_profile(base_dir, name: str, config_yaml: str) -> None:
 
 def test_providers_report_web_search_unavailable_without_firecrawl_key(monkeypatch, tmp_path):
     monkeypatch.delenv("FIRECRAWL_API_KEY", raising=False)
-    monkeypatch.setattr(pipeline_router, "PROFILES_DIR", tmp_path)
+    monkeypatch.setattr("api.deps.PROFILES_DIR", tmp_path)
     _write_profile(tmp_path, "default", "providers:\n  web_search:\n    enabled: true\n")
 
     with TestClient(app) as client:
@@ -132,7 +132,7 @@ def test_providers_report_web_search_unavailable_without_firecrawl_key(monkeypat
 
 def test_providers_report_web_search_available_with_firecrawl_key(monkeypatch, tmp_path):
     monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-secret-key")
-    monkeypatch.setattr(pipeline_router, "PROFILES_DIR", tmp_path)
+    monkeypatch.setattr("api.deps.PROFILES_DIR", tmp_path)
     _write_profile(tmp_path, "default", "keywords: {}\n")
 
     with TestClient(app) as client:
@@ -145,7 +145,7 @@ def test_providers_report_web_search_available_with_firecrawl_key(monkeypatch, t
 
 def test_web_search_is_selected_by_default_only_when_profile_opts_in(monkeypatch, tmp_path):
     monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-secret-key")
-    monkeypatch.setattr(pipeline_router, "PROFILES_DIR", tmp_path)
+    monkeypatch.setattr("api.deps.PROFILES_DIR", tmp_path)
     _write_profile(tmp_path, "opted_in", "providers:\n  web_search:\n    enabled: true\n")
     _write_profile(tmp_path, "opted_out", "providers:\n  web_search:\n    queries: ['python']\n")
 

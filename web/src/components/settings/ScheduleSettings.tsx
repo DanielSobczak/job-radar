@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { api } from '@/lib/api/client'
+import { errorDetail } from '@/lib/api/errors'
 import type { components } from '@/lib/api/types'
 
 type ScheduleResponse = components['schemas']['ScheduleResponse']
@@ -24,13 +25,6 @@ const WEEKDAYS: { value: Weekday; label: string }[] = [
   { value: 'saturday', label: 'Saturday' },
   { value: 'sunday', label: 'Sunday' },
 ]
-
-function errorDetail(error: unknown, fallback: string): string {
-  const detail = (error as { detail?: unknown } | undefined)?.detail
-  if (typeof detail === 'string') return detail
-  if (Array.isArray(detail) && detail[0]?.msg) return String(detail[0].msg)
-  return fallback
-}
 
 function formatDue(iso: string, timezone: string | null | undefined): string {
   const options: Intl.DateTimeFormatOptions = {

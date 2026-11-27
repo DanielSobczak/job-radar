@@ -1,29 +1,16 @@
 import logging
 
-import yaml
 from fastapi import APIRouter, HTTPException, Query
 from api.models import PipelineRunRequest, PipelineRunResponse, PipelineStatusResponse, ProviderInfo
 import api.background as bg
 from src.providers.aggregator import get_aggregator_metadata
 from src.providers import get_all_info
-from api.deps import PROFILES_DIR, get_store
+from api.deps import get_store, load_profile_config
 from api.llm_errors import require_scoring_config
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-
-def _load_profile_config(profile: str) -> dict:
-    path = PROFILES_DIR / profile / "search_config.yaml"
-    try:
-        config = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {}
-    except (OSError, yaml.YAMLError) as exc:
-        logger.warning("Could not read %s: %s", path, exc)
-        return {}
-    return config if isinstance(config, dict) else {}
 
 
 @router.get("/pipeline/providers", response_model=list[ProviderInfo])
@@ -32,7 +19,7 @@ def list_providers(profile: str = Query("default")):
 
     Default selection follows the profile's config (e.g. Web Search is opt-in).
     """
-    return [info.__dict__ for info in get_all_info(_load_profile_config(profile))]
+    return [info.__dict__ for info in get_all_info(load_profile_config(profile))]
 
 
 @router.post("/pipeline/run", response_model=PipelineRunResponse)

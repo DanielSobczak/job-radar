@@ -11,12 +11,13 @@ api/
 ├── llm_errors.py     # LLM errors to HTTP responses (503 not configured, 502 LLM Provider failure)
 ├── models.py         # Pydantic request/response models
 ├── background.py     # Pipeline subprocess launcher + in-memory run state
+├── scheduler.py      # Weekly Schedule: slot arithmetic, Scheduled Run launcher, tick loop
 └── routers/
     ├── jobs.py         # Job board list/detail/status/rescore endpoints
     ├── applications.py # Application tracker, timeline, notes, imports
     ├── stats.py        # Dashboard, trends, dismissed, market, insights
     ├── pipeline.py     # Run/cancel/status/provider endpoints
-    ├── profile.py      # Raw profile file editing endpoints
+    ├── profile.py      # Raw profile file editing + web-search and weekly schedule settings
     ├── wizard.py       # Guided onboarding / guided edit flow
     ├── companies.py    # Curated ATS company management
     └── ai_config.py    # Active LLM Provider, Models and Settings Model overrides
@@ -68,6 +69,10 @@ Raw file CRUD for:
 - `search_config.yaml`
 - `profile_doc.md`
 - `scoring_philosophy.md`
+
+Settings endpoints:
+- `GET|PUT /api/profile/{name}/web-search`
+- `GET|PUT /api/profile/{name}/schedule` (the Profile's weekly Schedule, stored in its database; `api/scheduler.py` starts the Scheduled Runs)
 
 ### `wizard.py`
 

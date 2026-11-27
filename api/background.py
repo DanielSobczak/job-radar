@@ -84,11 +84,18 @@ async def launch_pipeline(
     if dry_run:
         args.append("--dry-run")
 
-    proc = await asyncio.create_subprocess_exec(
-        *args,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT,
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *args,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+    except Exception as e:
+        # No subprocess means no monitor to end this Run, so don't leave it running and blocking the profile.
+        _runs[run_id].update(status="error", error=str(e))
+        _active.pop(profile, None)
+        _recent_output.pop(run_id, None)
+        raise
 
     _processes[run_id] = proc
 

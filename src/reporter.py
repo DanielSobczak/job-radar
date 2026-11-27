@@ -227,11 +227,8 @@ def write_report(
 # ── Telegram (Optional) ────────────────────────────────────────────
 
 
-async def send_telegram(
-    jobs: list[ScoredJob],
-    top_n: int = 5,
-) -> None:
-    """Send top matches to Telegram. Silently skips if not configured."""
+async def _post_telegram_message(text: str, options: dict[str, Any], *, sent_log: str) -> None:
+    """POST one message to the Telegram bot API. Silently skips when not configured; never raises."""
     import httpx
 
     bot_token = os.environ.get("TELEGRAM_BOT_TOKEN")
@@ -241,6 +238,25 @@ async def send_telegram(
         logger.debug("Telegram not configured — skipping")
         return
 
+    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    payload = {"chat_id": chat_id, "text": text, **options}
+
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(url, json=payload, timeout=10)
+            if resp.status_code == 200:
+                logger.info(sent_log)
+            else:
+                logger.warning("Telegram API error: %d %s", resp.status_code, resp.text)
+    except Exception as e:
+        logger.warning("Telegram send failed: %s", e)
+
+
+async def send_telegram(
+    jobs: list[ScoredJob],
+    top_n: int = 5,
+) -> None:
+    """Send top matches to Telegram. Silently skips if not configured."""
     top_jobs = sorted(jobs, key=lambda j: j.fit_score, reverse=True)[:top_n]
     if not top_jobs:
         return
@@ -256,46 +272,10 @@ async def send_telegram(
         lines.append("")
 
     message = "\n".join(lines)
-
-    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
-    payload = {
-        "chat_id": chat_id,
-        "text": message,
-        "parse_mode": "Markdown",
-        "disable_web_page_preview": True,
-    }
-
-    try:
-        async with httpx.AsyncClient() as client:
-            resp = await client.post(url, json=payload, timeout=10)
-            if resp.status_code == 200:
-                logger.info("Telegram message sent (%d jobs)", len(top_jobs))
-            else:
-                logger.warning("Telegram API error: %d %s", resp.status_code, resp.text)
-    except Exception as e:
-        logger.warning("Telegram send failed: %s", e)
+    options = {"parse_mode": "Markdown", "disable_web_page_preview": True}
+    await _post_telegram_message(message, options, sent_log=f"Telegram message sent ({len(top_jobs)} jobs)")
 
 
 async def send_telegram_text(text: str) -> None:
     """Send a plain-text message (no Markdown parsing). Silently skips if not configured."""
-    import httpx
-
-    bot_token = os.environ.get("TELEGRAM_BOT_TOKEN")
-    chat_id = os.environ.get("TELEGRAM_CHAT_ID")
-
-    if not bot_token or not chat_id:
-        logger.debug("Telegram not configured — skipping")
-        return
-
-    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
-    payload = {"chat_id": chat_id, "text": text, "disable_web_page_preview": True}
-
-    try:
-        async with httpx.AsyncClient() as client:
-            resp = await client.post(url, json=payload, timeout=10)
-            if resp.status_code == 200:
-                logger.info("Telegram text message sent")
-            else:
-                logger.warning("Telegram API error: %d %s", resp.status_code, resp.text)
-    except Exception as e:
-        logger.warning("Telegram send failed: %s", e)
+    await _post_telegram_message(text, {"disable_web_page_preview": True}, sent_log="Telegram text message sent")
