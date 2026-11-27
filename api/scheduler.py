@@ -10,20 +10,22 @@ import asyncio
 import json
 import logging
 import os
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from typing import get_args
 from zoneinfo import ZoneInfo
 
 import api.background as bg
 import api.deps as deps
-from api.llm_errors import require_scoring_config
-from api.routers import pipeline as pipeline_router
-from fastapi import HTTPException
+from api.llm_errors import check_profile_scoring_config
+from api.models import Weekday
+from src.llm import LLMConfigError
 from src.providers import get_all_info
 from src.reporter import send_telegram_text
 
 logger = logging.getLogger(__name__)
 
-WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+WEEKDAYS = list(get_args(Weekday))
 TICK_INTERVAL_SECONDS = 60
 SCHEDULER_ENV = "JOB_RADAR_SCHEDULER"
 
@@ -138,14 +140,19 @@ def _telegram_message(profile: str, outcome: dict) -> str | None:
         new_jobs = outcome["new_jobs"] or 0
         scored = outcome["scored"] or 0
         return f"Job Radar — weekly run for {profile}: no new matches ({new_jobs} new postings, {scored} scored)"
-    return None  # cancelled Runs, and Runs whose top matches the pipeline already sent
+    return None  # cancelled Runs, and Runs whose top matches the Run already sent
+
+
+def _telegram_enabled(config: dict) -> bool:
+    output = config.get("output") or {}
+    telegram = output.get("telegram") or {}
+    return bool(telegram.get("enabled", False))
 
 
 async def _notify(profile: str, outcome: dict) -> None:
     """Send the Run's Telegram message when the Profile has Telegram on. Never raises."""
     try:
-        config = pipeline_router._load_profile_config(profile)
-        if not ((config.get("output") or {}).get("telegram") or {}).get("enabled", False):
+        if not _telegram_enabled(deps.load_profile_config(profile)):
             return
         message = _telegram_message(profile, outcome)
         if message:
@@ -154,10 +161,18 @@ async def _notify(profile: str, outcome: dict) -> None:
         logger.exception("Telegram message for Scheduled Run of '%s' failed", profile)
 
 
-def _response(schedule: dict, last_done: datetime | None, now: datetime, last_run: dict | None = None) -> dict:
+def _response(
+    schedule: dict,
+    last_done: datetime | None,
+    now: datetime,
+    last_run: dict | None = None,
+    running_slot: datetime | None = None,
+) -> dict:
     next_run_at = None
     if schedule["enabled"] and schedule["timezone"]:
         pending = _pending_slot(schedule, last_done, now)
+        if pending == running_slot:
+            pending = None  # that slot's Run is under way; show the one after it
         next_run_at = pending or _slot_on(_latest_slot_day(schedule, now) + timedelta(days=7), schedule)
     return {
         "enabled": schedule["enabled"],
@@ -174,7 +189,9 @@ def read_schedule(profile: str) -> dict:
     if not _database_exists(profile):
         return _response(_DEFAULT_SCHEDULE, None, _now())
     store = deps.get_store(profile)
-    return _response(_load_schedule(store), _load_last_done_slot(store), _now(), _load_last_run(store))
+    return _response(
+        _load_schedule(store), _load_last_done_slot(store), _now(), _load_last_run(store), _in_flight_slot(profile)
+    )
 
 
 def write_schedule(profile: str, settings: dict) -> dict:
@@ -189,7 +206,7 @@ def write_schedule(profile: str, settings: dict) -> dict:
         effective_from = now.isoformat()
     new = {**settings, "effective_from": effective_from}
     store.set_metadata(_SCHEDULE_KEY, json.dumps(new))
-    return _response(new, _load_last_done_slot(store), now, _load_last_run(store))
+    return _response(new, _load_last_done_slot(store), now, _load_last_run(store), _in_flight_slot(profile))
 
 
 # --- the scheduler --------------------------------------------------------
@@ -206,12 +223,31 @@ def _profiles_with_database() -> list[str]:
     ]
 
 
+@dataclass(frozen=True)
+class InFlightRun:
+    """A Scheduled Run this process started and has not yet seen end."""
+
+    run_id: str
+    slot: datetime
+    started_at: datetime
+
+
+# The Scheduler in this process; the schedule endpoints ask it which slot is running.
+_current: Scheduler | None = None
+
+
+def _in_flight_slot(profile: str) -> datetime | None:
+    record = _current._in_flight.get(profile) if _current else None
+    return record.slot if record else None
+
+
 class Scheduler:
     """Decides, for every Profile, whether a Scheduled Run starts at a given moment."""
 
     def __init__(self) -> None:
-        # profile -> (run_id, slot, started_at) of the Scheduled Run this process has in flight.
-        self._in_flight: dict[str, tuple[str, datetime, datetime]] = {}
+        global _current
+        self._in_flight: dict[str, InFlightRun] = {}
+        _current = self
 
     async def tick(self, now: datetime) -> None:
         await asyncio.gather(*(self._tick_profile_safely(name, now) for name in _profiles_with_database()))
@@ -248,36 +284,42 @@ class Scheduler:
             run_id = await bg.launch_pipeline(profile=profile, sources=sources, dry_run=False)
         except RuntimeError:
             return  # a Run started meanwhile; try again next tick
-        self._in_flight[profile] = (run_id, slot, now)
+        except Exception as error:  # e.g. the subprocess could not be spawned; no automatic retry
+            logger.exception("Scheduled Run for '%s' could not be launched", profile)
+            outcome = _settle_slot(store, slot, _outcome("error", now, now, None, str(error) or type(error).__name__))
+            await _notify(profile, outcome)
+            return
+        self._in_flight[profile] = InFlightRun(run_id, slot, now)
 
     async def _finish_in_flight(self, profile: str, store, now: datetime) -> bool:
         """Settle this process's Scheduled Run for the Profile. False while it is still running."""
         record = self._in_flight.get(profile)
         if record is None:
             return True
-        run_id, slot, started_at = record
-        state = bg.get_status(run_id)
+        state = bg.get_status(record.run_id)
         if state is not None and state["status"] == "running":
             return False
         del self._in_flight[profile]
         if state is not None and state["status"] in _ENDED:
             outcome = _settle_slot(
-                store, slot, _outcome(state["status"], started_at, now, state.get("stats"), state.get("error"))
+                store,
+                record.slot,
+                _outcome(state["status"], record.started_at, now, state.get("stats"), state.get("error")),
             )
             await _notify(profile, outcome)
         return True
 
     @staticmethod
     def _default_sources(profile: str) -> list[str]:
-        config = pipeline_router._load_profile_config(profile)
+        config = deps.load_profile_config(profile)
         return [info.name for info in get_all_info(config) if info.selected_by_default]
 
     @staticmethod
     def _launch_problem(profile: str, sources: list[str]) -> str | None:
         try:
-            require_scoring_config(profile)
-        except HTTPException as error:
-            return str(error.detail)
+            check_profile_scoring_config(profile)
+        except LLMConfigError as error:
+            return f"AI not configured: {error}"
         if not sources:
             return "no Job Providers are selected by default"
         return None

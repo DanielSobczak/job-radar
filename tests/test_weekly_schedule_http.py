@@ -4,7 +4,7 @@ Time is always passed in explicitly. The background launcher is a fake with
 scripted statuses; the stores are real SQLite files in a temp data dir.
 """
 import asyncio
-import time
+import threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -13,7 +13,6 @@ from fastapi.testclient import TestClient
 import api.deps as deps
 from api import scheduler as scheduler_module
 from api.main import app
-from api.routers import pipeline as pipeline_router
 from api.routers import profile as profile_router
 from api.scheduler import Scheduler
 from src.store import Store
@@ -42,11 +41,14 @@ class FakeLauncher:
         self.run_profile: dict[str, str] = {}
         self.cancelled: list[str] = []
         self.fail_for: set[str] = set()
+        self.race_for: set[str] = set()
 
     async def launch_pipeline(self, **kwargs):
         profile = kwargs["profile"]
         if profile in self.fail_for:
             raise OSError("cannot spawn")
+        if profile in self.race_for:  # a Run started between the scheduler's check and the launch
+            raise RuntimeError(f"Pipeline already running for profile '{profile}'")
         if self.get_active(profile):
             raise RuntimeError(f"Pipeline already running for profile '{profile}'")
         run_id = f"run-{len(self.launches) + 1}"
@@ -91,12 +93,11 @@ def launcher(monkeypatch, fake_ai):
     return fake
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def profiles(tmp_path, monkeypatch):
     base = tmp_path / "profiles"
     base.mkdir()
     monkeypatch.setattr(profile_router, "PROFILES_DIR", base)
-    monkeypatch.setattr(pipeline_router, "PROFILES_DIR", base)
     monkeypatch.setattr(deps, "PROFILES_DIR", base)
     return base
 
@@ -120,20 +121,14 @@ def add_profile(profiles, name, *, db=True, config="keywords: {}\n"):
     return name
 
 
-@pytest.fixture
-def api_client(profiles):
-    with TestClient(app) as test_client:
-        yield test_client
-
-
 def schedule_body(**overrides):
     body = {"enabled": True, "weekday": "monday", "time": "07:00", "timezone": WARSAW}
     body.update(overrides)
     return body
 
 
-def save(api_client, profile="default", **overrides):
-    response = api_client.put(f"/api/profile/{profile}/schedule", json=schedule_body(**overrides))
+def save(client, profile="default", **overrides):
+    response = client.put(f"/api/profile/{profile}/schedule", json=schedule_body(**overrides))
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -150,10 +145,10 @@ def default_profile(profiles, launcher):
 # --- GET / PUT -----------------------------------------------------------
 
 
-def test_never_saved_schedule_reads_as_disabled_defaults_and_creates_no_database(api_client, profiles):
+def test_never_saved_schedule_reads_as_disabled_defaults_and_creates_no_database(client, profiles):
     add_profile(profiles, "demo", db=False)
 
-    response = api_client.get("/api/profile/demo/schedule")
+    response = client.get("/api/profile/demo/schedule")
 
     assert response.status_code == 200
     body = response.json()
@@ -167,15 +162,15 @@ def test_never_saved_schedule_reads_as_disabled_defaults_and_creates_no_database
     assert not (deps.DATA_DIR / "demo.db").exists()
 
 
-def test_put_returns_the_get_body_and_it_persists(api_client, default_profile, clock):
-    saved = save(api_client, weekday="tuesday", time="08:30")
+def test_put_returns_the_get_body_and_it_persists(client, default_profile, clock):
+    saved = save(client, weekday="tuesday", time="08:30")
 
     assert saved["enabled"] is True
     assert (saved["weekday"], saved["time"], saved["timezone"]) == ("tuesday", "08:30", WARSAW)
-    assert api_client.get("/api/profile/default/schedule").json() == saved
+    assert client.get("/api/profile/default/schedule").json() == saved
 
 
-def test_put_validation_rejects_bad_weekday_time_and_timezone(api_client, default_profile, clock):
+def test_put_validation_rejects_bad_weekday_time_and_timezone(client, default_profile, clock):
     invalid = [
         schedule_body(weekday="someday"),
         schedule_body(time="7:00"),
@@ -186,54 +181,54 @@ def test_put_validation_rejects_bad_weekday_time_and_timezone(api_client, defaul
         schedule_body(timezone="../etc/passwd"),
     ]
 
-    codes = [api_client.put("/api/profile/default/schedule", json=body).status_code for body in invalid]
+    codes = [client.put("/api/profile/default/schedule", json=body).status_code for body in invalid]
 
     assert codes == [422] * len(invalid)
 
 
-def test_put_for_unknown_profile_is_404_and_creates_nothing(api_client, profiles):
-    response = api_client.put("/api/profile/ghost/schedule", json=schedule_body())
+def test_put_for_unknown_profile_is_404_and_creates_nothing(client, profiles):
+    response = client.put("/api/profile/ghost/schedule", json=schedule_body())
 
     assert response.status_code == 404
     assert not (profiles / "ghost").exists()
     assert not (deps.DATA_DIR / "ghost.db").exists()
 
 
-def test_get_for_unknown_profile_is_404(api_client):
-    assert api_client.get("/api/profile/ghost/schedule").status_code == 404
+def test_get_for_unknown_profile_is_404(client):
+    assert client.get("/api/profile/ghost/schedule").status_code == 404
 
 
-def test_next_run_at_is_null_when_disabled_and_the_next_slot_when_enabled(api_client, default_profile, clock):
-    disabled = save(api_client, enabled=False)
+def test_next_run_at_is_null_when_disabled_and_the_next_slot_when_enabled(client, default_profile, clock):
+    disabled = save(client, enabled=False)
     assert disabled["next_run_at"] is None
 
-    enabled = save(api_client, enabled=True)
+    enabled = save(client, enabled=True)
     assert datetime.fromisoformat(enabled["next_run_at"]) == MONDAY_SLOT
 
 
-def test_next_run_at_reports_the_pending_catch_up_slot_in_the_past(api_client, default_profile, clock):
-    save(api_client)
+def test_next_run_at_reports_the_pending_catch_up_slot_in_the_past(client, default_profile, clock):
+    save(client)
     clock.value = utc(2026, 12, 9, 12, 0)  # Wednesday, a slot passed with the server down
 
-    body = api_client.get("/api/profile/default/schedule").json()
+    body = client.get("/api/profile/default/schedule").json()
 
     assert datetime.fromisoformat(body["next_run_at"]) == utc(2026, 12, 7, 6, 0)
 
 
-def test_schedule_survives_saving_the_cv_wizard_config(api_client, default_profile, clock, profiles):
-    save(api_client)
+def test_schedule_survives_saving_the_cv_wizard_config(client, default_profile, clock, profiles):
+    save(client)
     (profiles / "default" / "search_config.yaml").write_text("keywords: {}\nscoring: {}\n", encoding="utf-8")
 
-    assert api_client.get("/api/profile/default/schedule").json()["enabled"] is True
+    assert client.get("/api/profile/default/schedule").json()["enabled"] is True
 
 
 # --- tick: starting Scheduled Runs ---------------------------------------
 
 
 def test_enabling_mid_week_starts_nothing_and_the_first_tick_at_the_slot_starts_one_run(
-    api_client, default_profile, clock, launcher
+    client, default_profile, clock, launcher
 ):
-    save(api_client)
+    save(client)
     scheduler = Scheduler()
 
     tick(scheduler, FRIDAY)
@@ -247,11 +242,11 @@ def test_enabling_mid_week_starts_nothing_and_the_first_tick_at_the_slot_starts_
 
 
 def test_scheduled_run_uses_the_providers_the_endpoint_selects_by_default_and_is_not_a_dry_run(
-    api_client, default_profile, clock, launcher, monkeypatch
+    client, default_profile, clock, launcher, monkeypatch
 ):
     monkeypatch.delenv("FIRECRAWL_API_KEY", raising=False)
-    save(api_client)
-    providers = api_client.get("/api/pipeline/providers", params={"profile": "default"}).json()
+    save(client)
+    providers = client.get("/api/pipeline/providers", params={"profile": "default"}).json()
     expected = [p["name"] for p in providers if p["selected_by_default"]]
 
     tick(Scheduler(), MONDAY_SLOT)
@@ -260,10 +255,10 @@ def test_scheduled_run_uses_the_providers_the_endpoint_selects_by_default_and_is
     assert "web_search" not in expected and len(expected) > 1
 
 
-def test_web_search_runs_only_when_the_profile_opts_in(api_client, profiles, launcher, clock, monkeypatch):
+def test_web_search_runs_only_when_the_profile_opts_in(client, profiles, launcher, clock, monkeypatch):
     monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-test")
     add_profile(profiles, "default", config="providers:\n  web_search:\n    enabled: true\n")
-    save(api_client)
+    save(client)
 
     tick(Scheduler(), MONDAY_SLOT)
 
@@ -277,9 +272,9 @@ def test_web_search_runs_only_when_the_profile_opts_in(api_client, profiles, lau
         (utc(2027, 6, 7, 5, 0), "summer: 07:00 Warsaw is 05:00Z"),
     ],
 )
-def test_slots_follow_warsaw_wall_clock_time(api_client, default_profile, clock, launcher, slot_utc, expected):
+def test_slots_follow_warsaw_wall_clock_time(client, default_profile, clock, launcher, slot_utc, expected):
     clock.value = slot_utc - timedelta(days=3)
-    save(api_client)
+    save(client)
     scheduler = Scheduler()
 
     tick(scheduler, slot_utc - timedelta(minutes=1))
@@ -289,9 +284,9 @@ def test_slots_follow_warsaw_wall_clock_time(api_client, default_profile, clock,
     assert len(launcher.launches) == 1, expected
 
 
-def test_a_dst_week_has_exactly_one_slot_at_the_shifted_utc_time(api_client, default_profile, clock, launcher):
+def test_a_dst_week_has_exactly_one_slot_at_the_shifted_utc_time(client, default_profile, clock, launcher):
     clock.value = utc(2027, 3, 20, 12, 0)
-    save(api_client)
+    save(client)
     scheduler = Scheduler()
     tick(scheduler, utc(2027, 3, 22, 6, 0))
     launcher.finish("run-1")
@@ -304,8 +299,8 @@ def test_a_dst_week_has_exactly_one_slot_at_the_shifted_utc_time(api_client, def
     assert len(launcher.launches) == 2
 
 
-def test_a_slot_that_comes_up_during_an_active_run_waits_for_it(api_client, default_profile, clock, launcher):
-    save(api_client)
+def test_a_slot_that_comes_up_during_an_active_run_waits_for_it(client, default_profile, clock, launcher):
+    save(client)
     manual = launcher.start_manual_run("default")
     scheduler = Scheduler()
 
@@ -319,8 +314,8 @@ def test_a_slot_that_comes_up_during_an_active_run_waits_for_it(api_client, defa
     assert len(launcher.launches) == 1
 
 
-def test_three_missed_weeks_give_one_catch_up_run(api_client, default_profile, clock, launcher):
-    save(api_client)
+def test_three_missed_weeks_give_one_catch_up_run(client, default_profile, clock, launcher):
+    save(client)
     scheduler = Scheduler()
     late = MONDAY_SLOT + timedelta(days=15, hours=3)  # Mondays 11-30, 12-07, 12-14 all missed
 
@@ -333,8 +328,8 @@ def test_three_missed_weeks_give_one_catch_up_run(api_client, default_profile, c
 
 
 @pytest.mark.parametrize("status", ["done", "error", "cancelled"])
-def test_each_end_state_marks_the_slot_done_with_no_retry(api_client, default_profile, clock, launcher, status):
-    save(api_client)
+def test_each_end_state_marks_the_slot_done_with_no_retry(client, default_profile, clock, launcher, status):
+    save(client)
     scheduler = Scheduler()
     tick(scheduler, MONDAY_SLOT)
 
@@ -348,9 +343,9 @@ def test_each_end_state_marks_the_slot_done_with_no_retry(api_client, default_pr
 
 
 def test_an_interrupted_run_is_caught_up_by_a_fresh_scheduler_on_the_same_store(
-    api_client, default_profile, clock, launcher
+    client, default_profile, clock, launcher
 ):
-    save(api_client)
+    save(client)
     tick(Scheduler(), MONDAY_SLOT)
     assert len(launcher.launches) == 1
 
@@ -360,10 +355,10 @@ def test_an_interrupted_run_is_caught_up_by_a_fresh_scheduler_on_the_same_store(
     assert len(launcher.launches) == 2
 
 
-def test_changing_the_weekday_or_time_drops_slots_before_the_change(api_client, default_profile, clock, launcher):
-    save(api_client)
+def test_changing_the_weekday_or_time_drops_slots_before_the_change(client, default_profile, clock, launcher):
+    save(client)
     clock.value = utc(2026, 12, 9, 12, 0)  # Monday 12-07 slot was missed
-    save(api_client, weekday="tuesday")
+    save(client, weekday="tuesday")
     scheduler = Scheduler()
 
     tick(scheduler, utc(2026, 12, 9, 13, 0))
@@ -374,33 +369,33 @@ def test_changing_the_weekday_or_time_drops_slots_before_the_change(api_client, 
     assert len(launcher.launches) == 1
 
 
-def test_changing_the_time_drops_a_pending_catch_up(api_client, default_profile, clock, launcher):
-    save(api_client)
+def test_changing_the_time_drops_a_pending_catch_up(client, default_profile, clock, launcher):
+    save(client)
     clock.value = utc(2026, 12, 9, 12, 0)
-    save(api_client, time="08:00")
+    save(client, time="08:00")
 
     tick(Scheduler(), utc(2026, 12, 9, 13, 0))
 
     assert launcher.launches == []
 
 
-def test_saving_identical_values_keeps_a_pending_catch_up(api_client, default_profile, clock, launcher):
-    save(api_client)
+def test_saving_identical_values_keeps_a_pending_catch_up(client, default_profile, clock, launcher):
+    save(client)
     clock.value = utc(2026, 12, 9, 12, 0)
 
-    save(api_client)  # identical values
+    save(client)  # identical values
     tick(Scheduler(), clock.value)
 
     assert len(launcher.launches) == 1
 
 
-def test_turning_a_schedule_off_lets_a_running_scheduled_run_finish(api_client, default_profile, clock, launcher):
-    save(api_client)
+def test_turning_a_schedule_off_lets_a_running_scheduled_run_finish(client, default_profile, clock, launcher):
+    save(client)
     scheduler = Scheduler()
     tick(scheduler, MONDAY_SLOT)
 
     clock.value = MONDAY_SLOT + timedelta(minutes=5)
-    save(api_client, enabled=False)
+    save(client, enabled=False)
     tick(scheduler, MONDAY_SLOT + timedelta(minutes=6))
     launcher.finish("run-1")
     tick(scheduler, MONDAY_SLOT + timedelta(days=7))
@@ -409,29 +404,29 @@ def test_turning_a_schedule_off_lets_a_running_scheduled_run_finish(api_client, 
     assert len(launcher.launches) == 1
 
 
-def test_a_disabled_schedule_never_starts_a_run(api_client, default_profile, clock, launcher):
-    save(api_client, enabled=False)
+def test_a_disabled_schedule_never_starts_a_run(client, default_profile, clock, launcher):
+    save(client, enabled=False)
 
     tick(Scheduler(), MONDAY_SLOT + timedelta(days=30))
 
     assert launcher.launches == []
 
 
-def test_two_profiles_due_in_the_same_tick_both_start(api_client, profiles, clock, launcher):
+def test_two_profiles_due_in_the_same_tick_both_start(client, profiles, clock, launcher):
     add_profile(profiles, "default")
     add_profile(profiles, "other")
-    save(api_client, "default")
-    save(api_client, "other")
+    save(client, "default")
+    save(client, "other")
 
     tick(Scheduler(), MONDAY_SLOT)
 
     assert sorted(call["profile"] for call in launcher.launches) == ["default", "other"]
 
 
-def test_a_profile_without_a_database_is_skipped_and_none_is_created(api_client, profiles, clock, launcher):
+def test_a_profile_without_a_database_is_skipped_and_none_is_created(client, profiles, clock, launcher):
     add_profile(profiles, "default")
     add_profile(profiles, "demo", db=False)
-    save(api_client, "default")
+    save(client, "default")
 
     tick(Scheduler(), MONDAY_SLOT)
 
@@ -439,11 +434,11 @@ def test_a_profile_without_a_database_is_skipped_and_none_is_created(api_client,
     assert not (deps.DATA_DIR / "demo.db").exists()
 
 
-def test_an_error_for_one_profile_does_not_stop_the_others(api_client, profiles, clock, launcher):
+def test_an_error_for_one_profile_does_not_stop_the_others(client, profiles, clock, launcher):
     add_profile(profiles, "aaa")
     add_profile(profiles, "bbb")
-    save(api_client, "aaa")
-    save(api_client, "bbb")
+    save(client, "aaa")
+    save(client, "bbb")
     launcher.fail_for.add("aaa")
 
     tick(Scheduler(), MONDAY_SLOT)
@@ -452,9 +447,9 @@ def test_an_error_for_one_profile_does_not_stop_the_others(api_client, profiles,
 
 
 def test_a_failed_ai_check_launches_nothing_and_the_slot_counts_as_done(
-    api_client, default_profile, clock, launcher, no_ai_key
+    client, default_profile, clock, launcher, no_ai_key
 ):
-    save(api_client)
+    save(client)
     scheduler = Scheduler()
 
     tick(scheduler, MONDAY_SLOT)
@@ -473,9 +468,9 @@ def test_a_failed_ai_check_launches_nothing_and_the_slot_counts_as_done(
 
 
 def test_an_empty_default_provider_selection_launches_nothing_and_the_slot_counts_as_done(
-    api_client, default_profile, clock, launcher, monkeypatch
+    client, default_profile, clock, launcher, monkeypatch
 ):
-    save(api_client)
+    save(client)
     scheduler = Scheduler()
     real_get_all_info = scheduler_module.get_all_info
     monkeypatch.setattr(scheduler_module, "get_all_info", lambda config=None: [])
@@ -490,26 +485,26 @@ def test_an_empty_default_provider_selection_launches_nothing_and_the_slot_count
 # --- last outcome ----------------------------------------------------------
 
 
-def last_run(api_client, profile="default"):
-    return api_client.get(f"/api/profile/{profile}/schedule").json()["last_run"]
+def last_run(client, profile="default"):
+    return client.get(f"/api/profile/{profile}/schedule").json()["last_run"]
 
 
-def test_last_run_is_null_until_a_scheduled_run_finishes(api_client, default_profile, clock, launcher):
-    assert last_run(api_client) is None
-    save(api_client)
-    assert last_run(api_client) is None
+def test_last_run_is_null_until_a_scheduled_run_finishes(client, default_profile, clock, launcher):
+    assert last_run(client) is None
+    save(client)
+    assert last_run(client) is None
     tick(Scheduler(), MONDAY_SLOT)  # started, not finished
-    assert last_run(api_client) is None
+    assert last_run(client) is None
 
 
-def test_a_done_run_records_times_and_counts(api_client, default_profile, clock, launcher):
-    save(api_client)
+def test_a_done_run_records_times_and_counts(client, default_profile, clock, launcher):
+    save(client)
     scheduler = Scheduler()
     tick(scheduler, MONDAY_SLOT)
     launcher.finish("run-1", stats={"new_jobs": 37, "candidates": 9, "scored": 4})
     tick(scheduler, MONDAY_SLOT + timedelta(minutes=12))
 
-    outcome = last_run(api_client)
+    outcome = last_run(client)
     assert outcome == {
         "started_at": "2026-11-30T06:00:00+00:00",
         "finished_at": "2026-11-30T06:12:00+00:00",
@@ -519,43 +514,43 @@ def test_a_done_run_records_times_and_counts(api_client, default_profile, clock,
         "good_matches": None,
         "error": None,
     }
-    assert api_client.put("/api/profile/default/schedule", json=schedule_body()).json()["last_run"] == outcome
+    assert client.put("/api/profile/default/schedule", json=schedule_body()).json()["last_run"] == outcome
 
 
-def test_an_error_run_records_the_launcher_error(api_client, default_profile, clock, launcher):
-    save(api_client)
+def test_an_error_run_records_the_launcher_error(client, default_profile, clock, launcher):
+    save(client)
     scheduler = Scheduler()
     tick(scheduler, MONDAY_SLOT)
     launcher.finish("run-1", status="error", error="Scoring failed: out of credit", stats={"new_jobs": 3})
     tick(scheduler, MONDAY_SLOT + timedelta(minutes=2))
 
-    outcome = last_run(api_client)
+    outcome = last_run(client)
     assert outcome["status"] == "error"
     assert outcome["error"] == "Scoring failed: out of credit"
     assert outcome["new_jobs"] == 3
     assert outcome["scored"] is None
 
 
-def test_a_stopped_run_records_a_cancelled_outcome(api_client, default_profile, clock, launcher):
-    save(api_client)
+def test_a_stopped_run_records_a_cancelled_outcome(client, default_profile, clock, launcher):
+    save(client)
     scheduler = Scheduler()
     tick(scheduler, MONDAY_SLOT)
     launcher.finish("run-1", status="cancelled")
     tick(scheduler, MONDAY_SLOT + timedelta(minutes=1))
 
-    outcome = last_run(api_client)
+    outcome = last_run(client)
     assert outcome["status"] == "cancelled"
     assert outcome["error"] is None
     assert outcome["finished_at"] == "2026-11-30T06:01:00+00:00"
 
 
 def test_a_failed_ai_check_records_an_error_outcome_with_the_reason(
-    api_client, default_profile, clock, launcher, no_ai_key
+    client, default_profile, clock, launcher, no_ai_key
 ):
-    save(api_client)
+    save(client)
     tick(Scheduler(), MONDAY_SLOT)
 
-    outcome = last_run(api_client)
+    outcome = last_run(client)
     assert outcome["status"] == "error"
     assert "AI not configured" in outcome["error"]
     assert outcome["started_at"] == outcome["finished_at"] == "2026-11-30T06:00:00+00:00"
@@ -563,46 +558,46 @@ def test_a_failed_ai_check_records_an_error_outcome_with_the_reason(
 
 
 def test_an_empty_default_provider_selection_records_an_error_outcome(
-    api_client, default_profile, clock, launcher, monkeypatch
+    client, default_profile, clock, launcher, monkeypatch
 ):
-    save(api_client)
+    save(client)
     monkeypatch.setattr(scheduler_module, "get_all_info", lambda config=None: [])
     tick(Scheduler(), MONDAY_SLOT)
 
-    outcome = last_run(api_client)
+    outcome = last_run(client)
     assert outcome["status"] == "error"
     assert "Job Providers" in outcome["error"]
 
 
-def test_the_last_outcome_survives_a_fresh_scheduler_on_the_same_store(api_client, default_profile, clock, launcher):
-    save(api_client)
+def test_the_last_outcome_survives_a_fresh_scheduler_on_the_same_store(client, default_profile, clock, launcher):
+    save(client)
     scheduler = Scheduler()
     tick(scheduler, MONDAY_SLOT)
     launcher.finish("run-1", stats={"new_jobs": 5, "candidates": 5, "scored": 5})
     tick(scheduler, MONDAY_SLOT + timedelta(minutes=9))
-    before = last_run(api_client)
+    before = last_run(client)
     assert before["status"] == "done"
 
     tick(Scheduler(), MONDAY_SLOT + timedelta(minutes=10))  # a restarted server
-    assert last_run(api_client) == before
+    assert last_run(client) == before
 
 
-def test_an_interrupted_run_leaves_the_previous_outcome_in_place(api_client, default_profile, clock, launcher):
-    save(api_client)
+def test_an_interrupted_run_leaves_the_previous_outcome_in_place(client, default_profile, clock, launcher):
+    save(client)
     scheduler = Scheduler()
     tick(scheduler, MONDAY_SLOT)
     launcher.finish("run-1", stats={"new_jobs": 2, "candidates": 2, "scored": 2})
     tick(scheduler, MONDAY_SLOT + timedelta(minutes=5))
-    previous = last_run(api_client)
+    previous = last_run(client)
 
     next_slot = MONDAY_SLOT + timedelta(days=7)
     tick(scheduler, next_slot)  # week two starts
     launcher.forget_all_runs()  # the server stops mid-Run
-    assert last_run(api_client) == previous
+    assert last_run(client) == previous
     tick(Scheduler(), next_slot + timedelta(minutes=3))  # the catch-up Run starts
 
     assert len(launcher.launches) == 3
-    assert last_run(api_client) == previous
+    assert last_run(client) == previous
 
 
 # --- Telegram messages ---------------------------------------------------
@@ -627,8 +622,8 @@ def telegram_profile(profiles, launcher):
     return add_profile(profiles, "default", config=TELEGRAM_ON)
 
 
-def run_to_end(api_client, launcher, *, status="done", error=None, stats=None):
-    save(api_client)
+def run_to_end(client, launcher, *, status="done", error=None, stats=None):
+    save(client)
     scheduler = Scheduler()
     tick(scheduler, MONDAY_SLOT)
     launcher.finish("run-1", status=status, error=error, stats=stats)
@@ -636,43 +631,43 @@ def run_to_end(api_client, launcher, *, status="done", error=None, stats=None):
 
 
 def test_a_quiet_run_sends_a_summary_naming_the_profile_and_counts(
-    api_client, telegram_profile, clock, launcher, telegram
+    client, telegram_profile, clock, launcher, telegram
 ):
-    run_to_end(api_client, launcher, stats={"new_jobs": 37, "scored": 4, "good_matches": 0})
+    run_to_end(client, launcher, stats={"new_jobs": 37, "scored": 4, "good_matches": 0})
 
     assert telegram == ["Job Radar — weekly run for default: no new matches (37 new postings, 4 scored)"]
 
 
-def test_a_run_with_good_matches_sends_no_summary(api_client, telegram_profile, clock, launcher, telegram):
-    run_to_end(api_client, launcher, stats={"new_jobs": 37, "scored": 4, "good_matches": 2})
+def test_a_run_with_good_matches_sends_no_summary(client, telegram_profile, clock, launcher, telegram):
+    run_to_end(client, launcher, stats={"new_jobs": 37, "scored": 4, "good_matches": 2})
 
     assert telegram == []
 
 
-def test_a_done_run_without_a_good_matches_count_sends_nothing(api_client, telegram_profile, clock, launcher, telegram):
-    run_to_end(api_client, launcher, stats={"new_jobs": 3})
+def test_a_done_run_without_a_good_matches_count_sends_nothing(client, telegram_profile, clock, launcher, telegram):
+    run_to_end(client, launcher, stats={"new_jobs": 3})
 
     assert telegram == []
 
 
 def test_a_failed_run_sends_an_alert_with_the_profile_and_error(
-    api_client, telegram_profile, clock, launcher, telegram
+    client, telegram_profile, clock, launcher, telegram
 ):
-    run_to_end(api_client, launcher, status="error", error="Scoring failed: out of credit")
+    run_to_end(client, launcher, status="error", error="Scoring failed: out of credit")
 
     assert telegram == ["Job Radar — weekly run for default failed: Scoring failed: out of credit"]
 
 
-def test_a_long_error_is_cut_short_in_the_alert(api_client, telegram_profile, clock, launcher, telegram):
-    run_to_end(api_client, launcher, status="error", error="x" * 10_000)
+def test_a_long_error_is_cut_short_in_the_alert(client, telegram_profile, clock, launcher, telegram):
+    run_to_end(client, launcher, status="error", error="x" * 10_000)
 
     assert len(telegram) == 1
     assert "default" in telegram[0]
     assert len(telegram[0]) < 1000
 
 
-def test_a_failed_ai_check_sends_an_alert(api_client, telegram_profile, clock, launcher, telegram, no_ai_key):
-    save(api_client)
+def test_a_failed_ai_check_sends_an_alert(client, telegram_profile, clock, launcher, telegram, no_ai_key):
+    save(client)
     tick(Scheduler(), MONDAY_SLOT)
 
     assert launcher.launches == []
@@ -682,9 +677,9 @@ def test_a_failed_ai_check_sends_an_alert(api_client, telegram_profile, clock, l
 
 
 def test_an_empty_default_provider_selection_sends_an_alert(
-    api_client, telegram_profile, clock, launcher, telegram, monkeypatch
+    client, telegram_profile, clock, launcher, telegram, monkeypatch
 ):
-    save(api_client)
+    save(client)
     monkeypatch.setattr(scheduler_module, "get_all_info", lambda config=None: [])
     tick(Scheduler(), MONDAY_SLOT)
 
@@ -693,14 +688,14 @@ def test_an_empty_default_provider_selection_sends_an_alert(
     assert "Job Providers" in telegram[0]
 
 
-def test_a_cancelled_run_sends_nothing(api_client, telegram_profile, clock, launcher, telegram):
-    run_to_end(api_client, launcher, status="cancelled", stats={"new_jobs": 1, "scored": 0, "good_matches": 0})
+def test_a_cancelled_run_sends_nothing(client, telegram_profile, clock, launcher, telegram):
+    run_to_end(client, launcher, status="cancelled", stats={"new_jobs": 1, "scored": 0, "good_matches": 0})
 
     assert telegram == []
 
 
-def test_a_run_cut_off_by_a_shutdown_sends_nothing(api_client, telegram_profile, clock, launcher, telegram):
-    save(api_client)
+def test_a_run_cut_off_by_a_shutdown_sends_nothing(client, telegram_profile, clock, launcher, telegram):
+    save(client)
     tick(Scheduler(), MONDAY_SLOT)
     launcher.forget_all_runs()
     tick(Scheduler(), MONDAY_SLOT + timedelta(minutes=5))  # a fresh process; the old Run is unknown
@@ -709,17 +704,17 @@ def test_a_run_cut_off_by_a_shutdown_sends_nothing(api_client, telegram_profile,
 
 
 @pytest.mark.parametrize("config", ["keywords: {}\n", "output:\n  telegram:\n    enabled: false\n"])
-def test_nothing_is_sent_when_the_profiles_telegram_is_off(api_client, profiles, clock, launcher, telegram, config):
+def test_nothing_is_sent_when_the_profiles_telegram_is_off(client, profiles, clock, launcher, telegram, config):
     add_profile(profiles, "default", config=config)
 
-    run_to_end(api_client, launcher, status="error", error="boom")
+    run_to_end(client, launcher, status="error", error="boom")
 
     assert telegram == []
-    assert last_run(api_client)["status"] == "error"
+    assert last_run(client)["status"] == "error"
 
 
 def test_nothing_is_sent_without_telegram_credentials(
-    api_client, telegram_profile, clock, launcher, monkeypatch
+    client, telegram_profile, clock, launcher, monkeypatch
 ):
     import httpx
 
@@ -734,27 +729,27 @@ def test_nothing_is_sent_without_telegram_credentials(
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
     monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
 
-    run_to_end(api_client, launcher, stats={"new_jobs": 1, "scored": 1, "good_matches": 0})
+    run_to_end(client, launcher, stats={"new_jobs": 1, "scored": 1, "good_matches": 0})
 
     assert requests == []
-    assert last_run(api_client)["status"] == "done"
+    assert last_run(client)["status"] == "done"
 
 
-def test_a_telegram_failure_does_not_unsettle_the_slot(api_client, telegram_profile, clock, launcher, monkeypatch):
+def test_a_telegram_failure_does_not_unsettle_the_slot(client, telegram_profile, clock, launcher, monkeypatch):
     async def broken(text):
         raise RuntimeError("telegram down")
 
     monkeypatch.setattr(scheduler_module, "send_telegram_text", broken)
 
-    run_to_end(api_client, launcher, stats={"new_jobs": 1, "scored": 1, "good_matches": 0})
+    run_to_end(client, launcher, stats={"new_jobs": 1, "scored": 1, "good_matches": 0})
 
-    assert last_run(api_client)["status"] == "done"
+    assert last_run(client)["status"] == "done"
     tick(Scheduler(), MONDAY_SLOT + timedelta(hours=1))
     assert len(launcher.launches) == 1
 
 
-def test_manual_runs_send_no_scheduler_messages(api_client, telegram_profile, clock, launcher, telegram):
-    save(api_client)
+def test_manual_runs_send_no_scheduler_messages(client, telegram_profile, clock, launcher, telegram):
+    save(client)
     scheduler = Scheduler()
     manual = launcher.start_manual_run("default")
     tick(scheduler, MONDAY_SLOT)  # slot due, but a Manual Run is active
@@ -769,29 +764,87 @@ def test_manual_runs_send_no_scheduler_messages(api_client, telegram_profile, cl
 # --- background loop -----------------------------------------------------
 
 
-def _wait_for(predicate, timeout=3.0):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return True
-        time.sleep(0.02)
-    return False
-
-
 def test_the_loop_ticks_at_startup_when_enabled_and_never_when_switched_off(monkeypatch):
     calls: list[datetime] = []
+    ticked = threading.Event()
 
     async def fake_tick(self, now):
         calls.append(now)
+        ticked.set()
 
     monkeypatch.setattr(Scheduler, "tick", fake_tick)
 
     monkeypatch.setenv("JOB_RADAR_SCHEDULER", "off")
     with TestClient(app):
-        time.sleep(0.2)
+        pass  # startup has completed; a loop that was going to tick has been scheduled by now
     assert calls == []
 
     monkeypatch.setenv("JOB_RADAR_SCHEDULER", "on")
     with TestClient(app):
-        assert _wait_for(lambda: len(calls) >= 1)
+        assert ticked.wait(timeout=5)  # returns as soon as the first tick runs
     assert calls[0].tzinfo is not None
+
+
+# --- launch failures and the in-flight slot -------------------------------
+
+
+def test_a_launcher_that_reports_a_run_already_active_records_nothing_and_a_later_tick_retries(
+    client, default_profile, clock, launcher
+):
+    save(client)
+    scheduler = Scheduler()
+    launcher.race_for.add("default")
+
+    tick(scheduler, MONDAY_SLOT)
+
+    assert launcher.launches == []
+    assert last_run(client) is None
+    assert datetime.fromisoformat(client.get("/api/profile/default/schedule").json()["next_run_at"]) == MONDAY_SLOT
+
+    launcher.race_for.clear()
+    tick(scheduler, MONDAY_SLOT + timedelta(minutes=1))
+
+    assert len(launcher.launches) == 1
+
+
+def test_next_run_at_is_the_following_slot_while_a_scheduled_run_is_in_flight(client, default_profile, clock, launcher):
+    save(client)
+    scheduler = Scheduler()
+    tick(scheduler, MONDAY_SLOT)
+    clock.value = MONDAY_SLOT + timedelta(minutes=5)
+
+    body = client.get("/api/profile/default/schedule").json()
+
+    assert datetime.fromisoformat(body["next_run_at"]) == utc(2026, 12, 7, 6, 0)
+
+    launcher.finish("run-1")
+    tick(scheduler, MONDAY_SLOT + timedelta(minutes=6))
+    body = client.get("/api/profile/default/schedule").json()
+    assert datetime.fromisoformat(body["next_run_at"]) == utc(2026, 12, 7, 6, 0)
+
+
+def test_a_launch_that_fails_outright_records_an_error_and_is_not_retried(client, default_profile, clock, launcher):
+    save(client)
+    scheduler = Scheduler()
+    launcher.fail_for.add("default")
+
+    tick(scheduler, MONDAY_SLOT)
+    launcher.fail_for.clear()
+    tick(scheduler, MONDAY_SLOT + timedelta(minutes=1))
+    tick(scheduler, MONDAY_SLOT + timedelta(hours=1))
+
+    assert launcher.launches == []
+    outcome = last_run(client)
+    assert outcome["status"] == "error"
+    assert "cannot spawn" in outcome["error"]
+
+
+def test_a_launch_that_fails_outright_sends_an_alert(client, telegram_profile, clock, launcher, telegram):
+    save(client)
+    launcher.fail_for.add("default")
+
+    tick(Scheduler(), MONDAY_SLOT)
+
+    assert len(telegram) == 1
+    assert telegram[0].startswith("Job Radar — weekly run for default failed: ")
+    assert "cannot spawn" in telegram[0]

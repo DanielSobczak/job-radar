@@ -30,10 +30,15 @@ def llm_http_errors(adapter=None):
         raise http_error from e
 
 
+def check_profile_scoring_config(profile: str) -> None:
+    """The scoring check for a Profile's Run; raises LLMConfigError naming the problem."""
+    check_scoring_config(
+        profile_model=profile_scoring_model(profile),
+        settings_overrides=load_model_overrides(get_store(profile)),
+    )
+
+
 def require_scoring_config(profile: str) -> None:
     """Raise the 503 "AI not configured" before a run that will score is launched."""
     with llm_http_errors():
-        check_scoring_config(
-            profile_model=profile_scoring_model(profile),
-            settings_overrides=load_model_overrides(get_store(profile)),
-        )
+        check_profile_scoring_config(profile)
