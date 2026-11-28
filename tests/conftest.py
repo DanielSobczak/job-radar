@@ -1,6 +1,8 @@
+import asyncio
 import importlib.util
 import os
 from pathlib import Path
+import random
 import sys
 import types
 
@@ -245,3 +247,106 @@ def pipeline_workspace(tmp_path, monkeypatch):
     (tmp_path / "data").mkdir()
     monkeypatch.chdir(tmp_path)
     return tmp_path
+
+
+class _StubProvider:
+    name = "stub"
+    display_name = "Stub"
+    description = "Stub provider for tests"
+    shows_aggregator_badge = False
+
+    def __init__(self, jobs):
+        self._jobs = jobs
+
+    async def fetch_jobs(self, ctx, progress_callback=None):
+        return list(self._jobs)
+
+
+class DuplicateRun:
+    """Drives run() against a temp workspace with stub collection and stub scoring."""
+
+    def __init__(self, tmp_path, monkeypatch, raw_job_factory):
+        (tmp_path / "profiles" / "default").mkdir(parents=True)
+        (tmp_path / "data").mkdir()
+        monkeypatch.chdir(tmp_path)
+        import src.main as main_module  # imported late so conftest setup runs first
+
+        self.main_module = main_module
+        self.monkeypatch = monkeypatch
+        self._raw_job_factory = raw_job_factory
+        self.scored_batches: list[list[str]] = []
+        self.keywords = {"title_patterns": ["Engineer", "Lead"]}
+        monkeypatch.setattr(main_module, "load_companies", lambda profile_dir: {})
+        monkeypatch.setattr(main_module, "load_profile_doc", lambda profile_dir: "Profile doc")
+        monkeypatch.setattr(main_module, "should_hydrate_description", lambda job: False)
+        monkeypatch.setattr(main_module, "print_scan_summary", lambda *a, **k: None)
+        monkeypatch.setattr(main_module, "print_results", lambda *a, **k: None)
+        monkeypatch.setattr(main_module, "print_candidates", lambda *a, **k: None)
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+
+        async def fake_score_jobs(candidates, *args, **kwargs):
+            self.scored_batches.append([c.job_id for c in candidates])
+            return []
+
+        monkeypatch.setattr(main_module, "score_jobs", fake_score_jobs)
+
+    @staticmethod
+    def description(topic: str = "android") -> str:
+        """A long description whose wording depends on `topic`."""
+        if topic != "android":
+            rng = random.Random(topic)
+            vocab = [f"{topic}{n}" for n in range(400)]
+            return " ".join(rng.choice(vocab) for _ in range(150))
+        sentences = [
+            f"You will build and ship {topic} features used by millions of people every day.",
+            f"Our {topic} team owns the architecture, the release process and the quality bar.",
+            "We value clear writing, small pull requests and honest code review.",
+            "Day to day you will pair with designers, product managers and backend engineers.",
+            "Strong candidates have shipped production software and enjoy mentoring others.",
+            "You will help define the technical roadmap and break large goals into milestones.",
+            "We run a blameless on-call rotation and invest heavily in observability.",
+            "Our stack is modern, our deploys are boring and our users are loyal.",
+        ]
+        return " ".join(sentences * 3)
+
+    def job(self, job_id, title, location="Remote", description=None, slug="acme", platform="ashby"):
+        return self._raw_job_factory(
+            ats_platform=platform,
+            company_slug=slug,
+            company_name=slug.title(),
+            job_id=job_id,
+            title=title,
+            location=location,
+            url=f"https://example.com/{slug}/{job_id}",
+            description=self.description() if description is None else description,
+            posted_at="2026-04-10T08:00:00",
+            fetched_at="2026-04-10T08:05:00",
+        )
+
+    @property
+    def store(self) -> Store:
+        return Store("data/default.db")
+
+    @property
+    def scored(self) -> list[str]:
+        return sorted(job_id for batch in self.scored_batches for job_id in batch)
+
+    def run(self, jobs, *flags):
+        keywords = self.keywords
+        self.monkeypatch.setitem(self.main_module.PROVIDER_REGISTRY, "stub", _StubProvider(jobs))
+        self.monkeypatch.setattr(self.main_module, "load_config", lambda profile_dir: {"keywords": keywords})
+        self.monkeypatch.setattr(
+            sys, "argv", ["main.py", "--profile", "default", "--source", "stub", *flags]
+        )
+        asyncio.run(self.main_module.run())
+
+    def row(self, job_id, slug="acme", platform="ashby") -> dict:
+        row = self.store.get_job_by_identity(platform, slug, job_id)
+        assert row is not None
+        return row
+
+
+@pytest.fixture
+def duplicate_run(tmp_path, monkeypatch, raw_job_factory):
+    """run() harness for Duplicate Posting and Ignored Company tests: stub provider, stub scoring."""
+    return DuplicateRun(tmp_path, monkeypatch, raw_job_factory)

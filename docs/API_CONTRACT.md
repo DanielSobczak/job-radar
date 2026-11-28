@@ -77,7 +77,7 @@ interface JobResponse {
 interface DuplicateLocation {
   id: number
   title: string
-  location: string // dropped title segment when the copy's title has one, otherwise its location field
+  location: string // dropped title segment when the Duplicate Posting's title has one, otherwise its location field
   url: string
 }
 

@@ -54,18 +54,21 @@ def location_label(title: str, location: str) -> str:
 
 
 def description_words(description: str) -> list[str]:
-    """Description as comparable words: tags and entities removed, case folded."""
-    text = html.unescape(_TAG_RE.sub(" ", description or ""))
+    """Description as comparable words: entities unescaped, then tags removed, case folded.
+
+    Unescape comes first because some providers (Greenhouse) store the HTML escaped.
+    """
+    text = _TAG_RE.sub(" ", html.unescape(description or ""))
     return text.casefold().split()
 
 
-def descriptions_similar(a: list[str], b: list[str], threshold: float = SIMILARITY_THRESHOLD) -> bool:
+def descriptions_similar(a: list[str], b: list[str]) -> bool:
     if not a or not b:
         return False
     matcher = SequenceMatcher(None, a, b, autojunk=False)
-    if matcher.real_quick_ratio() < threshold or matcher.quick_ratio() < threshold:
+    if matcher.real_quick_ratio() < SIMILARITY_THRESHOLD or matcher.quick_ratio() < SIMILARITY_THRESHOLD:
         return False
-    return matcher.ratio() >= threshold
+    return matcher.ratio() >= SIMILARITY_THRESHOLD
 
 
 @dataclass
@@ -177,7 +180,7 @@ def collapse_candidates(
 ) -> CollapseResult:
     """Mark Duplicate Postings among a Run's candidates and saved postings.
 
-    Returns the candidates still to score. Saved copies are collapsed even when there
+    Returns the candidates still to score. Saved Duplicate Postings are collapsed even when there
     are no candidates.
     """
     info = store.get_duplicate_member_info([c.db_id for c in candidates]) if candidates else {}

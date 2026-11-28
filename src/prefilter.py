@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Collection, Optional
 
 from src.models import CandidateJob, RawJob
 
@@ -38,8 +38,13 @@ def prefilter(
     jobs: list[CandidateJob],
     keywords_config: dict[str, Any],
     progress_callback: Optional[Callable[[int, int], None]] = None,
+    protected_ids: Collection[int] = (),
 ) -> tuple[list[CandidateJob], list[tuple[CandidateJob, str]]]:
-    """Apply keyword/regex filters and return (survivors, rejected_with_reasons)."""
+    """Apply keyword/regex filters and return (survivors, rejected_with_reasons).
+
+    Jobs whose ``db_id`` is in ``protected_ids`` (tracked postings, manual imports)
+    skip the Ignored Company check only; every other check still applies.
+    """
     title_config = keywords_config.get("title_patterns", {})
     if isinstance(title_config, list):
         high_conf_patterns = _compile_patterns(title_config)
@@ -67,7 +72,9 @@ def prefilter(
 
     for i, job in enumerate(jobs):
         # 0. Ignored Companies come first, before any other check
-        if is_ignored_company(job.company_name, job.company_slug, ignored_companies):
+        if getattr(job, "db_id", None) not in protected_ids and is_ignored_company(
+            job.company_name, job.company_slug, ignored_companies
+        ):
             rejected.append((job, IGNORED_COMPANY_REASON))
             continue
 

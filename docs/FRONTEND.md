@@ -341,3 +341,4 @@ From `web/` directly:
 1. If backend tracker models or endpoints change, regenerate types with `make types`.
 2. When demo behavior changes, update both `scripts/build_demo_snapshot.py` and `web/src/lib/api/demo-fetch.ts`.
 3. Keep board status language separate from tracker status language in the UI.
+4. Demo data rows 900001-900003 in `web/public/demo-data` are hand-added: a Primary Posting (job 30) and its three Duplicate Postings, so the demo shows the Duplicate Posting UI. Nothing in the repo seeds `data/demo.db` (it comes from a local pipeline run), so a `make demo-snapshot` rebuild drops these rows. The hand edits also bumped `job_count` in `snapshot.json` and the totals in `stats.json`, `stats-trends.json` and `stats-dismissed.json` to 28633 (the original export had 28630) while keeping its `generated_at`. After a rebuild, re-add them to `data/demo.db` first if the demo should keep showing Duplicate Postings.

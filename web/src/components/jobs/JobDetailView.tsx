@@ -1159,15 +1159,15 @@ export function JobDetailView({
               <div className="space-y-2 rounded-2xl border border-border/50 p-4">
                 <h3 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">Also posted in</h3>
                 <ul className="flex flex-wrap gap-2">
-                  {job.duplicates.map((copy) => (
-                    <li key={copy.id}>
+                  {job.duplicates.map((duplicate) => (
+                    <li key={duplicate.id}>
                       <a
-                        href={copy.url}
+                        href={duplicate.url}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 rounded-full border border-primary/20 px-3 py-1 text-sm hover:border-primary/40 hover:bg-primary/5"
                       >
-                        {copy.location || copy.title} <ExternalLink className="h-3 w-3" />
+                        {duplicate.location || duplicate.title} <ExternalLink className="h-3 w-3" />
                       </a>
                     </li>
                   ))}
