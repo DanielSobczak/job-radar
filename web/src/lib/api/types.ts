@@ -2547,6 +2547,10 @@ export interface components {
             queries: string[];
             /** Unavailable Reason */
             unavailable_reason?: string | null;
+            /** Search Backend */
+            search_backend?: string | null;
+            /** Scraping Unavailable Reason */
+            scraping_unavailable_reason?: string | null;
         };
         /** WizardStateResponse */
         WizardStateResponse: {

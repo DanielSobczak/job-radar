@@ -1,3 +1,4 @@
+import os
 import shutil
 from pathlib import Path
 from fastapi import APIRouter, HTTPException
@@ -5,6 +6,7 @@ import yaml
 from api.deps import PROFILES_DIR
 from api import scheduler
 from api.models import ProfileContent, ScheduleResponse, ScheduleSettings, WebSearchSettings, WebSearchSettingsResponse
+from src.providers.search_backends import active_backend
 from src.providers.web_search import WebSearchProvider, runtime_settings
 
 router = APIRouter()
@@ -76,6 +78,7 @@ def _load_search_config(name: str) -> tuple[Path, dict]:
 def _web_search_response(config: dict) -> WebSearchSettingsResponse:
     provider = WebSearchProvider()
     settings = runtime_settings(config)
+    backend, _ = active_backend()
     return WebSearchSettingsResponse(
         enabled=provider.selected_by_default(config),
         recency=settings.recency,
@@ -85,6 +88,8 @@ def _web_search_response(config: dict) -> WebSearchSettingsResponse:
         max_listings_per_run=settings.listings_per_run,
         queries=settings.queries,
         unavailable_reason=provider.unavailable_reason(),
+        search_backend=backend.display_name if backend else None,
+        scraping_unavailable_reason=None if os.getenv("FIRECRAWL_API_KEY") else "Set FIRECRAWL_API_KEY",
     )
 
 

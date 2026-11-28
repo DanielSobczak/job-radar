@@ -509,8 +509,12 @@ class WebSearchSettings(BaseModel):
 
 
 class WebSearchSettingsResponse(WebSearchSettings):
-    # Why Web Search can't run (e.g. "Set FIRECRAWL_API_KEY"); the key itself is never exposed.
+    # Why Web Search can't run (e.g. "Set SERPAPI_API_KEY"); the key itself is never exposed.
     unavailable_reason: Optional[str] = None
+    # Read-only: the active Search Backend's display name (None when WEB_SEARCH_BACKEND is unsupported).
+    search_backend: Optional[str] = None
+    # Why page scraping is off ("Set FIRECRAWL_API_KEY"), else None.
+    scraping_unavailable_reason: Optional[str] = None
 
 
 Weekday = Literal["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
