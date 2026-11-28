@@ -58,6 +58,7 @@ job-radar/
 │   ├── main.py
 │   ├── providers/
 │   ├── description_hydration.py
+│   ├── duplicates.py
 │   ├── fetcher.py
 │   ├── models.py
 │   ├── prefilter.py
@@ -103,7 +104,7 @@ job-radar/
 User starts run from the UI
   → POST /api/pipeline/run
   → api/background.py launches python -m src.main ...
-  → pipeline collects, hydrates, filters, scores, and persists jobs
+  → pipeline collects, hydrates, filters, collapses Duplicate Postings, scores, and persists jobs
   → frontend polls GET /api/pipeline/status/{run_id}
   → dashboard / board refresh after completion
 ```
@@ -184,7 +185,11 @@ Sparse descriptions are hydrated after collection through ATS-aware fetchers and
 
 ### Prefilter
 
-Regex and keyword constraints from `search_config.yaml` eliminate most noise before any LLM call.
+Regex and keyword constraints from `search_config.yaml` eliminate most noise before any LLM call. Ignored Companies (`company_exclusions`, plain names matched case-insensitively against the company name or slug, never regex) are dismissed first, before the title checks. Tracked postings and manual imports skip only that company check.
+
+### Duplicate Postings
+
+After the prefilter, `src/duplicates.py` groups a company's postings of the same role (same title apart from a trailing ` - city` segment, near-identical descriptions), picks one Primary Posting per group, and dismisses the rest as Duplicate Postings linked through `jobs.duplicate_of`. Grouping covers the Run's candidates and saved postings (scored before, tracked, or manual), so existing Duplicate Postings collapse even on a Run with nothing new. Tracked postings and manual imports are never dismissed. Rescore, stats and score aggregates skip Duplicate Postings. The Store loads and persists; `src/duplicates.py` holds the pure grouping and Primary choice.
 
 ### Scoring
 
