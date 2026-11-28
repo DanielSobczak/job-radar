@@ -180,6 +180,31 @@ def test_team_and_product_titles_with_different_descriptions_are_all_scored(h):
     assert h.scored == ["t1", "t2"]
 
 
+def _escaped_markup_body(topic: str) -> str:
+    """Greenhouse-style description: HTML stored escaped, mostly markup around few words."""
+    words = [f"{topic}{n}" for n in range(40)]
+    return " ".join(f"{word}" + " &lt;br&gt;" * 25 for word in words)
+
+
+def test_roles_sharing_escaped_html_markup_stay_apart(h):
+    h.run([
+        _job("a", "Engineer - Paris", description=_escaped_markup_body("alpha")),
+        _job("b", "Engineer - Berlin", description=_escaped_markup_body("omega")),
+    ])
+
+    assert h.scored == ["a", "b"]
+
+
+def test_same_role_with_escaped_html_is_still_a_duplicate(h):
+    body = _escaped_markup_body("alpha")
+    h.run([
+        _job("a", "Engineer - Paris", description=body),
+        _job("b", "Engineer - Berlin", description=body),
+    ])
+
+    assert len(h.scored) == 1
+
+
 def test_similar_titles_form_separate_groups(h):
     h.keywords["location_patterns"] = ["Poland"]
     h.keywords["remote_patterns"] = ["^Remote$"]
