@@ -589,12 +589,16 @@ async def run() -> None:
         logger.info("%d candidates after full pre-filter", len(candidates))
 
         if not skip_collection:
-            candidates, duplicates_found = collapse_candidates(candidates, store, keywords_config)
+            collapsed = collapse_candidates(candidates, store, keywords_config)
+            candidates = collapsed.candidates
+            duplicates_found = collapsed.among_candidates
+            saved_duplicates_found = collapsed.among_saved
             logger.info(
                 "Found %d Duplicate Postings among this Run's candidates; %d go to scoring",
                 duplicates_found,
                 len(candidates),
             )
+            logger.info("Found %d Duplicate Postings among saved postings", saved_duplicates_found)
     else:
         # For rescore, we skip pre-filtering entirely
         candidates = candidates_raw
@@ -611,6 +615,7 @@ async def run() -> None:
     }
     if not skip_collection:
         scan_stats["duplicate_postings"] = duplicates_found
+        scan_stats["saved_duplicate_postings"] = saved_duplicates_found
     if aggregator_requested:
         scan_stats["aggregator_sync"] = "incomplete" if aggregator_incomplete else "complete"
 

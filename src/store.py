@@ -14,7 +14,7 @@ import threading
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta
-from typing import Callable, Generator, Literal
+from typing import Callable, Generator, Iterable, Literal
 
 from src.models import CandidateJob, RawJob, ScoredJob, ScoringProvenance
 from src.salary import parse_salary_string
@@ -1748,6 +1748,41 @@ class Store:
                         "protected": bool(row["protected"]),
                     }
         return info
+
+    def get_saved_group_members(self, companies: Iterable[tuple[str, str]]) -> list[dict]:
+        """Saved postings that can take part in Duplicate Posting grouping.
+
+        These are postings scored before (in any status) plus tracked postings and manual
+        imports. Existing Duplicate Postings and postings dismissed by pre-filter without ever
+        being scored are left out. Only the given companies are loaded, plus any company with
+        two or more such postings, so a Run with nothing new can still collapse saved copies.
+        """
+        eligible = (
+            "duplicate_of IS NULL AND COALESCE(dismissal_reason, '') != 'Duplicate Posting' "
+            f"AND (scored_at IS NOT NULL OR {self._PROTECTED_SQL})"
+        )
+        wanted = set(companies)
+        with self._connect() as conn:
+            for row in conn.execute(
+                f"""SELECT ats_platform, company_slug FROM jobs WHERE {eligible}
+                    GROUP BY ats_platform, company_slug HAVING COUNT(*) > 1"""
+            ).fetchall():
+                wanted.add((row["ats_platform"], row["company_slug"]))
+            wanted_list = sorted(wanted)
+            members: list[dict] = []
+            for start in range(0, len(wanted_list), 400):
+                chunk = wanted_list[start:start + 400]
+                clause = " OR ".join("(ats_platform = ? AND company_slug = ?)" for _ in chunk)
+                params = [value for pair in chunk for value in pair]
+                rows = conn.execute(
+                    f"""SELECT id, ats_platform, company_slug, title, location, description,
+                               first_seen_at, fit_score, status,
+                               {self._PROTECTED_SQL} AS protected
+                        FROM jobs WHERE ({clause}) AND {eligible}""",
+                    params,
+                ).fetchall()
+                members.extend(dict(row) for row in rows)
+        return members
 
     def mark_duplicate_postings(self, primary_id: int, duplicate_ids: list[int]) -> int:
         """Dismiss untracked pipeline postings as Duplicate Postings of a Primary, in one transaction."""
