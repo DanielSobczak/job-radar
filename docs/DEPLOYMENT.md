@@ -166,6 +166,18 @@ The NAS pulls the image without logging in, so the image must be public. An imag
 
 The task does nothing when `latest` hasn't changed. To deploy a release right away, select the task and click **Run**.
 
+### Adding or changing a key on the NAS (Web Search on SerpApi)
+
+The NAS has no SSH, so every step is in the DSM web UI. `deploy/nas/docker-compose.yml` loads the whole `.env` (`env_file: .env`), so a new variable needs no compose change.
+
+1. **File Station:** open `docker/job-radar`, download `.env`, add `SERPAPI_API_KEY=<your key>` (leave `WEB_SEARCH_BACKEND` unset for SerpApi), and upload it back over the old file.
+2. On the Mac, run `make release V=x.y.z` to ship the code that adds the SerpApi Search Backend. Within 15 minutes the `Update Job Radar` task recreates the container, which also re-reads `.env`.
+3. To apply a later `.env` change without a release: **Container Manager → Container**, select `job-radar` and choose **Action → Restart** (or stop, then start it). The Task Scheduler task alone won't do it, because `docker compose up -d` leaves an unchanged container running.
+
+Check it in **Container Manager → Container → job-radar → Log**, and in the pipeline dialog, where the Web Search card is no longer disabled. Every Web Search page spends one SerpApi search, and a Search Query can take several pages (10 results each, up to `max_results_per_query`). Firecrawl still scrapes non-ATS pages, so keep `FIRECRAWL_API_KEY` for that.
+
+**Switching back to Firecrawl search:** set `WEB_SEARCH_BACKEND=firecrawl` in the NAS `.env`. It has a known `/goto` redirect issue; fix it first (see the Web Search section of `docs/PROVIDERS.md`).
+
 ### Development on the Mac
 
 The NAS is the instance that runs the Schedule. Set `JOB_RADAR_SCHEDULER=off` in the Mac's `.env` so `make dev` doesn't start a second weekly Run, which would spend credits twice and send duplicate Telegram messages.
@@ -444,7 +456,9 @@ Browser will show a native Basic Auth prompt. For a single-user tool, this is su
 | `APP_PASSWORD` | No | — | Enables HTTP Basic Auth if set |
 | `TELEGRAM_BOT_TOKEN` | No | — | Telegram notifications (optional) |
 | `TELEGRAM_CHAT_ID` | No | — | Telegram chat ID (optional) |
-| `FIRECRAWL_API_KEY` | No | — | Web Search provider (optional); each run spends Firecrawl credits |
+| `WEB_SEARCH_BACKEND` | No | `serpapi` | Search Backend for Web Search: `serpapi` or `firecrawl`. Firecrawl search has a known issue, see `docs/PROVIDERS.md` |
+| `SERPAPI_API_KEY` | No | — | Web Search key when the Search Backend is `serpapi`. Every Web Search page costs one SerpApi search |
+| `FIRECRAWL_API_KEY` | No | — | Scrapes non-ATS posting pages (one credit each); runs the search only when `WEB_SEARCH_BACKEND=firecrawl` |
 | `JOB_RADAR_SCHEDULER` | No | `on` | Set to `off` to stop the API server's Schedule loop, which starts Scheduled Runs (weekly Runs) |
 | `NEXT_PUBLIC_API_URL` | No | see description | API base URL for the frontend, read at build time. Unset: `http://localhost:8000` under `next dev`, the page's own origin in a production build. Set it empty to force the page's own origin |
 

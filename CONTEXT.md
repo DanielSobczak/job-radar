@@ -28,6 +28,14 @@ _Avoid_: model config, model setting
 One candidate's job search: their profile document, matching rules, company list, and the board of postings found for them. Each **Profile** is searched and scored on its own.
 _Avoid_: user, account
 
+**Search Query**:
+A plain search string a **Profile** lists for finding postings on the open web, either open keywords or restricted to one site with `site:`.
+_Avoid_: search term, keyword, search
+
+**Search Backend**:
+The service that runs a **Profile**'s **Search Queries** and returns result links, such as SerpApi or Firecrawl. One Search Backend is active at a time. Scraping the pages it finds is not part of it.
+_Avoid_: search provider, search engine, search API
+
 **Run**:
 One pass over a **Profile** that collects postings from its **Job Providers**, pre-filters them, and scores the new candidates with the AI model.
 _Avoid_: pipeline, scan, fetch, job (a job is a posting)

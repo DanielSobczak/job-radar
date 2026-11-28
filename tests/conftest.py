@@ -231,6 +231,13 @@ def no_ai_key(monkeypatch):
     set_adapter_override(None)
 
 
+@pytest.fixture(autouse=True)
+def no_search_backend(monkeypatch):
+    """Start every test from a deployment with no Search Backend chosen and no search or scrape keys."""
+    for env in ("WEB_SEARCH_BACKEND", "SERPAPI_API_KEY", "FIRECRAWL_API_KEY"):
+        monkeypatch.delenv(env, raising=False)
+
+
 @pytest.fixture
 def pipeline_workspace(tmp_path, monkeypatch):
     """An empty profiles/ + data/ workspace as the cwd, for tests that run the CLI pipeline."""

@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from api.main import app
@@ -116,8 +117,8 @@ def _write_profile(base_dir, name: str, config_yaml: str) -> None:
     (profile_dir / "search_config.yaml").write_text(config_yaml, encoding="utf-8")
 
 
-def test_providers_report_web_search_unavailable_without_firecrawl_key(monkeypatch, tmp_path):
-    monkeypatch.delenv("FIRECRAWL_API_KEY", raising=False)
+def test_providers_report_web_search_unavailable_without_serpapi_key(monkeypatch, tmp_path):
+    monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
     monkeypatch.setattr("api.deps.PROFILES_DIR", tmp_path)
     _write_profile(tmp_path, "default", "providers:\n  web_search:\n    enabled: true\n")
 
@@ -125,13 +126,13 @@ def test_providers_report_web_search_unavailable_without_firecrawl_key(monkeypat
         providers = _providers_by_name(client)
 
     web_search = providers["web_search"]
-    assert web_search["unavailable_reason"] == "Set FIRECRAWL_API_KEY"
+    assert web_search["unavailable_reason"] == "Set SERPAPI_API_KEY"
     assert web_search["selected_by_default"] is False
     assert providers["local"]["unavailable_reason"] is None
 
 
-def test_providers_report_web_search_available_with_firecrawl_key(monkeypatch, tmp_path):
-    monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-secret-key")
+def test_providers_report_web_search_available_with_serpapi_key(monkeypatch, tmp_path):
+    monkeypatch.setenv("SERPAPI_API_KEY", "serp-secret-key")
     monkeypatch.setattr("api.deps.PROFILES_DIR", tmp_path)
     _write_profile(tmp_path, "default", "keywords: {}\n")
 
@@ -139,12 +140,12 @@ def test_providers_report_web_search_available_with_firecrawl_key(monkeypatch, t
         response = client.get("/api/pipeline/providers")
         providers = _providers_by_name(client)
 
-    assert "fc-secret-key" not in response.text
+    assert "serp-secret-key" not in response.text
     assert providers["web_search"]["unavailable_reason"] is None
 
 
 def test_web_search_is_selected_by_default_only_when_profile_opts_in(monkeypatch, tmp_path):
-    monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-secret-key")
+    monkeypatch.setenv("SERPAPI_API_KEY", "serp-secret-key")
     monkeypatch.setattr("api.deps.PROFILES_DIR", tmp_path)
     _write_profile(tmp_path, "opted_in", "providers:\n  web_search:\n    enabled: true\n")
     _write_profile(tmp_path, "opted_out", "providers:\n  web_search:\n    queries: ['python']\n")
@@ -161,3 +162,24 @@ def test_web_search_is_selected_by_default_only_when_profile_opts_in(monkeypatch
         others = [p for name, p in providers.items() if name != "web_search"]
         assert others and all(p["selected_by_default"] for p in others)
         assert all(p["unavailable_reason"] is None for p in others)
+
+
+def test_providers_describe_and_gate_web_search_per_search_backend(monkeypatch, tmp_path):
+    monkeypatch.setattr("api.deps.PROFILES_DIR", tmp_path)
+    _write_profile(tmp_path, "default", "keywords: {}\n")
+    monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
+    monkeypatch.delenv("FIRECRAWL_API_KEY", raising=False)
+
+    with TestClient(app) as client:
+        serpapi = _providers_by_name(client)["web_search"]
+        monkeypatch.setenv("WEB_SEARCH_BACKEND", "firecrawl")
+        firecrawl = _providers_by_name(client)["web_search"]
+        monkeypatch.setenv("WEB_SEARCH_BACKEND", "bing")
+        unsupported = _providers_by_name(client)["web_search"]
+
+    assert "through SerpApi" in serpapi["description"]
+    assert serpapi["unavailable_reason"] == "Set SERPAPI_API_KEY"
+    assert "through Firecrawl" in firecrawl["description"]
+    assert firecrawl["unavailable_reason"] == "Set FIRECRAWL_API_KEY"
+    assert "SerpApi" not in unsupported["description"] and "Firecrawl" not in unsupported["description"]
+    assert unsupported["unavailable_reason"] == "Unsupported WEB_SEARCH_BACKEND 'bing' (serpapi, firecrawl)"

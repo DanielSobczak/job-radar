@@ -30,6 +30,12 @@ const CAPS: { key: CapKey; label: string; hint: string; min: number }[] = [
   { key: 'max_listings_per_run', label: 'Company boards per run', hint: 'Cap on company boards expanded from listing pages (no Firecrawl credits). 0 turns expansion off.', min: 0 },
 ]
 
+/** Per-Search-Backend wording, keyed by the display name the API returns. */
+const BACKEND_COPY: Record<string, { cost: string; resultsNote?: string }> = {
+  SerpApi: { cost: 'searches', resultsNote: 'Every 10 results is one SerpApi search.' },
+  Firecrawl: { cost: 'credits' },
+}
+
 /** Edits the profile's `providers.web_search` block in search_config.yaml. */
 export function WebSearchSettings({ onSaved }: { onSaved?: () => void }) {
   const [settings, setSettings] = useState<WebSearchSettingsResponse | null>(null)
@@ -53,6 +59,9 @@ export function WebSearchSettings({ onSaved }: { onSaved?: () => void }) {
   const setQuery = (index: number, value: string) =>
     update({ queries: queries.map((q, i) => (i === index ? value : q)) })
   // An empty cap would otherwise be sent as missing and silently reset to the server default.
+  const backend = settings.search_backend
+  const backendCopy = backend ? BACKEND_COPY[backend] : undefined
+  const resultsHint = (hint: string) => (backendCopy?.resultsNote ? `${hint} ${backendCopy.resultsNote}` : hint)
   const capsValid = CAPS.every(({ key, min }) => Number.isInteger(settings[key]) && (settings[key] as number) >= min)
 
   const save = async () => {
@@ -87,8 +96,10 @@ export function WebSearchSettings({ onSaved }: { onSaved?: () => void }) {
   return (
     <div className="space-y-6 max-w-3xl">
       <p className="text-sm text-muted-foreground">
-        Web Search runs your Search Queries through Firecrawl and turns matching postings into jobs. Each run costs
-        Firecrawl credits. These settings are saved to <code>providers.web_search</code> in{' '}
+        {backend
+          ? `Web Search runs your Search Queries through ${backend} and turns matching postings into jobs. Each run costs ${backend} ${backendCopy?.cost ?? 'credits'}.`
+          : 'Web Search can’t pick a Search Backend: WEB_SEARCH_BACKEND has an unsupported value.'}{' '}
+        The Search Backend is set in the deployment environment and can’t be changed here. These settings are saved to <code>providers.web_search</code> in{' '}
         <code>search_config.yaml</code>; saving rewrites that file, and any comments in it are lost.
       </p>
 
@@ -96,6 +107,16 @@ export function WebSearchSettings({ onSaved }: { onSaved?: () => void }) {
         <div className="p-4 rounded-xl border border-amber-500/20 bg-amber-500/5 flex gap-3 text-xs text-muted-foreground">
           <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />
           <p>Web Search can&apos;t run yet: {settings.unavailable_reason} in your environment. You can still edit its settings.</p>
+        </div>
+      )}
+
+      {settings.scraping_unavailable_reason && !settings.unavailable_reason && (
+        <div className="p-4 rounded-xl border border-amber-500/20 bg-amber-500/5 flex gap-3 text-xs text-muted-foreground">
+          <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />
+          <p>
+            Page scraping is off: {settings.scraping_unavailable_reason} in your environment. ATS postings and company
+            boards still work, but pages such as LinkedIn results won&apos;t become jobs.
+          </p>
         </div>
       )}
 
@@ -174,7 +195,7 @@ export function WebSearchSettings({ onSaved }: { onSaved?: () => void }) {
               value={settings[key] ?? ''}
               onChange={(e) => update({ [key]: e.target.value === '' ? undefined : Number(e.target.value) })}
             />
-            <p className="text-xs text-muted-foreground">{hint}</p>
+            <p className="text-xs text-muted-foreground">{key === 'max_results_per_query' ? resultsHint(hint) : hint}</p>
           </div>
         ))}
       </div>
