@@ -1779,7 +1779,7 @@ class Store:
         These are postings scored before (in any status) plus tracked postings and manual
         imports. Existing Duplicate Postings and postings dismissed by pre-filter without ever
         being scored are left out. Only the given companies are loaded, plus any company with
-        two or more such postings, so a Run with nothing new can still collapse saved copies.
+        two or more such postings, so a Run with nothing new can still collapse saved Duplicate Postings.
         """
         # Candidate ids come from indexed lookups (scored, tracked, manual, with events);
         # the unary + keeps SQLite from walking the duplicate_of index, which matches nearly
@@ -2780,19 +2780,19 @@ class Store:
             if row is None:
                 return None
             detail = dict(row)
-            copies = conn.execute(
+            duplicates = conn.execute(
                 "SELECT id, title, location, url FROM jobs WHERE duplicate_of = ?",
                 (db_id,),
             ).fetchall()
         detail["duplicates"] = sorted(
             (
                 {
-                    "id": copy["id"],
-                    "title": copy["title"],
-                    "location": location_label(copy["title"], copy["location"]),
-                    "url": copy["url"],
+                    "id": duplicate["id"],
+                    "title": duplicate["title"],
+                    "location": location_label(duplicate["title"], duplicate["location"]),
+                    "url": duplicate["url"],
                 }
-                for copy in copies
+                for duplicate in duplicates
             ),
             key=lambda entry: (entry["location"].casefold(), entry["id"]),
         )

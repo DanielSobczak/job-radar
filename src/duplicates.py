@@ -180,7 +180,7 @@ def collapse_candidates(
 ) -> CollapseResult:
     """Mark Duplicate Postings among a Run's candidates and saved postings.
 
-    Returns the candidates still to score. Saved copies are collapsed even when there
+    Returns the candidates still to score. Saved Duplicate Postings are collapsed even when there
     are no candidates.
     """
     info = store.get_duplicate_member_info([c.db_id for c in candidates]) if candidates else {}

@@ -35,8 +35,8 @@ def _score(store: Store, db_id: int) -> None:
 
 @pytest.fixture
 def scored_pair(store: Store):
-    """A scored Primary and a scored copy, not yet marked as a Duplicate Posting."""
-    store.upsert_jobs([_raw("primary", "Engineer"), _raw("copy", "Engineer - Paris")])
+    """A scored Primary and a second scored posting of the role, not yet marked as a Duplicate Posting."""
+    store.upsert_jobs([_raw("primary", "Engineer"), _raw("duplicate", "Engineer - Paris")])
     ids = {c.job_id: c.db_id for c in store.get_unscored()}
     for db_id in ids.values():
         _score(store, db_id)
@@ -44,7 +44,7 @@ def scored_pair(store: Store):
 
 
 def _mark(store: Store, ids: dict[str, int]) -> None:
-    assert store.mark_duplicate_postings(ids["primary"], [ids["copy"]]) == 1
+    assert store.mark_duplicate_postings(ids["primary"], [ids["duplicate"]]) == 1
 
 
 SCOPES = ["all", "failed_recent", "unscored_new", "recent_scored"]
@@ -52,23 +52,23 @@ SCOPES = ["all", "failed_recent", "unscored_new", "recent_scored"]
 
 @pytest.mark.parametrize("scope", ["all", "recent_scored"])
 def test_rescore_selection_skips_duplicate_postings(store, scored_pair, scope):
-    assert {j.job_id for j in store.get_jobs_for_rescore(scope=scope)} == {"primary", "copy"}
+    assert {j.job_id for j in store.get_jobs_for_rescore(scope=scope)} == {"primary", "duplicate"}
     _mark(store, scored_pair)
     assert {j.job_id for j in store.get_jobs_for_rescore(scope=scope)} == {"primary"}
 
 
 def test_rescore_selection_skips_duplicate_postings_in_every_scope(store):
-    store.upsert_jobs([_raw("primary", "Engineer"), _raw("copy", "Engineer - Paris")])
+    store.upsert_jobs([_raw("primary", "Engineer"), _raw("duplicate", "Engineer - Paris")])
     ids = {c.job_id: c.db_id for c in store.get_unscored()}
-    # A copy that looks eligible under every scope: unscored/new, and a failed score.
+    # A Duplicate Posting that looks eligible under every scope: unscored/new, and a failed score.
     with store._connect() as conn:
         conn.execute(
             "UPDATE jobs SET duplicate_of = ?, fit_score = 0, score_reasoning = 'API_ERROR: x' WHERE id = ?",
-            (ids["primary"], ids["copy"]),
+            (ids["primary"], ids["duplicate"]),
         )
     for scope in SCOPES:
         selected = {j.job_id for j in store.get_jobs_for_rescore(scope=scope)}
-        assert "copy" not in selected, scope
+        assert "duplicate" not in selected, scope
     assert {j.job_id for j in store.get_jobs_for_rescore(scope="unscored_new")} == {"primary"}
 
 

@@ -24,7 +24,7 @@ def _seed_scores(h, jobs_and_scores):
         _seed(h, [job], score=score)
 
 
-def test_new_copy_of_scored_primary_is_dismissed_without_scoring(h):
+def test_new_duplicate_of_scored_primary_is_dismissed_without_scoring(h):
     h.keywords["location_patterns"] = ["Poland"]
     _seed(h, [_job("s1", "Backend Engineer", location="Germany")], score=60)
 
@@ -36,7 +36,7 @@ def test_new_copy_of_scored_primary_is_dismissed_without_scoring(h):
     assert h.row("s1")["fit_score"] == 60
 
 
-def test_new_copy_of_candidate_dismissed_role_is_dismissed_without_scoring(h):
+def test_new_duplicate_of_candidate_dismissed_role_is_dismissed_without_scoring(h):
     _seed(h, [_job("d1", "Backend Engineer", location="Germany")], score=60, status="dismissed")
 
     h.run([_job("d2", "Backend Engineer", location="France")])
@@ -49,7 +49,7 @@ def test_new_copy_of_candidate_dismissed_role_is_dismissed_without_scoring(h):
     assert h.row("d1")["duplicate_of"] is None
 
 
-def test_new_copy_of_archived_scored_role_is_dismissed_without_scoring(h):
+def test_new_duplicate_of_archived_scored_role_is_dismissed_without_scoring(h):
     _seed(h, [_job("a1", "Backend Engineer", location="Germany")], score=60, status="archived")
 
     h.run([_job("a2", "Backend Engineer", location="France")])
@@ -60,12 +60,12 @@ def test_new_copy_of_archived_scored_role_is_dismissed_without_scoring(h):
 
 
 def test_run_without_new_postings_collapses_saved_copies_keeping_highest_score(h):
-    copies = [
+    duplicates = [
         _job("c1", "Backend Engineer", location="Germany"),
         _job("c2", "Backend Engineer", location="France"),
         _job("c3", "Backend Engineer", location="Spain"),
     ]
-    _seed_scores(h, zip(copies, [70, 85, 60]))
+    _seed_scores(h, zip(duplicates, [70, 85, 60]))
 
     h.run([])
 
@@ -78,11 +78,11 @@ def test_run_without_new_postings_collapses_saved_copies_keeping_highest_score(h
 
 def test_saved_copies_with_equal_scores_are_tied_by_location_match(h):
     h.keywords["location_patterns"] = ["Poland"]
-    copies = [
+    duplicates = [
         _job("t1", "Backend Engineer", location="Germany"),
         _job("t2", "Backend Engineer", location="Poland"),
     ]
-    _seed_scores(h, zip(copies, [75, 75]))
+    _seed_scores(h, zip(duplicates, [75, 75]))
 
     h.run([])
 
@@ -90,11 +90,11 @@ def test_saved_copies_with_equal_scores_are_tied_by_location_match(h):
 
 
 def test_further_run_with_nothing_new_changes_nothing(h):
-    copies = [
+    duplicates = [
         _job("i1", "Backend Engineer", location="Germany"),
         _job("i2", "Backend Engineer", location="France"),
     ]
-    _seed_scores(h, zip(copies, [70, 85]))
+    _seed_scores(h, zip(duplicates, [70, 85]))
     h.run([])
     before = {j: dict(h.row(j)) for j in ("i1", "i2")}
     h.store.set_metadata("last_job_status_change_at", "2000-01-01T00:00:00")
@@ -107,12 +107,12 @@ def test_further_run_with_nothing_new_changes_nothing(h):
 
 
 def test_run_log_reports_duplicates_found_among_saved_postings(h, caplog):
-    copies = [
+    duplicates = [
         _job("r1", "Backend Engineer", location="Germany"),
         _job("r2", "Backend Engineer", location="France"),
         _job("r3", "Backend Engineer", location="Spain"),
     ]
-    _seed_scores(h, zip(copies, [70, 85, 60]))
+    _seed_scores(h, zip(duplicates, [70, 85, 60]))
 
     with caplog.at_level("INFO"):
         h.run([])
@@ -123,13 +123,13 @@ def test_run_log_reports_duplicates_found_among_saved_postings(h, caplog):
 
 
 def test_saved_candidate_dismissed_and_archived_copies_are_never_changed(h):
-    copies = [
+    duplicates = [
         _job("m1", "Backend Engineer", location="Germany"),
         _job("m2", "Backend Engineer", location="France"),
         _job("m3", "Backend Engineer", location="Spain"),
         _job("m4", "Backend Engineer", location="Italy"),
     ]
-    _seed_scores(h, zip(copies, [90, 80, 70, 60]))
+    _seed_scores(h, zip(duplicates, [90, 80, 70, 60]))
     h.store.update_status(h.row("m2")["id"], "dismissed")
     h.store.update_status(h.row("m3")["id"], "archived")
 
@@ -158,13 +158,13 @@ def test_saved_scored_posting_beats_better_located_new_copies(h):
 
 
 def test_tracked_saved_posting_is_primary_even_with_lower_score(h):
-    copies = [
+    duplicates = [
         _job("p1", "Backend Engineer", location="Germany"),
         _job("p2", "Backend Engineer", location="France"),
         _job("p3", "Backend Engineer", location="Spain"),
         _job("p4", "Backend Engineer", location="Italy"),
     ]
-    _seed_scores(h, zip(copies, [30, 95, 50, 80]))
+    _seed_scores(h, zip(duplicates, [30, 95, 50, 80]))
     h.store.update_application_status(h.row("p1")["id"], "applied")
     h.store.update_application_status(h.row("p3")["id"], "applied")
 

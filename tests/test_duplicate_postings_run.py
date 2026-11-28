@@ -121,7 +121,7 @@ def _assert_duplicates_of(h, primary_id, duplicate_ids):
         assert row["duplicate_of"] == primary["id"]
 
 
-def test_speechify_style_scores_only_the_polish_copy(h):
+def test_speechify_style_scores_only_the_polish_posting(h):
     h.keywords["location_patterns"] = ["Poland"]
     h.keywords["remote_patterns"] = ["Remote"]
     cities = ["Anaheim, CA, USA", "Wrocław, Poland", "Berlin, Germany"]
@@ -222,7 +222,7 @@ def test_similar_titles_form_separate_groups(h):
     _assert_duplicates_of(h, "b1", ["b2"])
 
 
-def test_remote_copy_wins_when_no_location_matches(h):
+def test_remote_posting_wins_when_no_location_matches(h):
     h.keywords["location_patterns"] = ["Poland"]
     h.keywords["remote_patterns"] = ["^Remote$"]
     jobs = [
@@ -309,7 +309,7 @@ def test_manual_import_is_never_dismissed(h):
         description=_body(),
         track_as_application=False,
     )
-    # The manual import is the earliest seen, so no rule would pick the new copy over it.
+    # The manual import is the earliest seen, so no rule would pick the new posting over it.
     h.run([_job("p1", "Backend Engineer", location="Germany")])
 
     manual = h.row("m1")
