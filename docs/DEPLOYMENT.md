@@ -176,7 +176,7 @@ The NAS has no SSH, so every step is in the DSM web UI. `deploy/nas/docker-compo
 
 Check it in **Container Manager → Container → job-radar → Log**, and in the pipeline dialog, where the Web Search card is no longer disabled. Every Web Search page spends one SerpApi search, and a Search Query can take several pages (10 results each, up to `max_results_per_query`). Firecrawl still scrapes non-ATS pages, so keep `FIRECRAWL_API_KEY` for that.
 
-**Switching back to Firecrawl search:** set `WEB_SEARCH_BACKEND=firecrawl` in the NAS `.env`. Known issue: Firecrawl search has returned `/goto` redirect results instead of the posting links behind them (seen on the NAS since about Nov 2026; not reproduced or captured). Reproduce it with one live search and fix it first, for example by unwrapping redirect links before they reach the job resolver.
+**Switching back to Firecrawl search:** set `WEB_SEARCH_BACKEND=firecrawl` in the NAS `.env`. It has a known `/goto` redirect issue; fix it first (see the Web Search section of `docs/PROVIDERS.md`).
 
 ### Development on the Mac
 
@@ -456,7 +456,7 @@ Browser will show a native Basic Auth prompt. For a single-user tool, this is su
 | `APP_PASSWORD` | No | — | Enables HTTP Basic Auth if set |
 | `TELEGRAM_BOT_TOKEN` | No | — | Telegram notifications (optional) |
 | `TELEGRAM_CHAT_ID` | No | — | Telegram chat ID (optional) |
-| `WEB_SEARCH_BACKEND` | No | `serpapi` | Search Backend for Web Search: `serpapi` or `firecrawl`. Firecrawl search has a known `/goto` problem, see the Synology NAS section |
+| `WEB_SEARCH_BACKEND` | No | `serpapi` | Search Backend for Web Search: `serpapi` or `firecrawl`. Firecrawl search has a known issue, see `docs/PROVIDERS.md` |
 | `SERPAPI_API_KEY` | No | — | Web Search key when the Search Backend is `serpapi`. Every Web Search page costs one SerpApi search |
 | `FIRECRAWL_API_KEY` | No | — | Scrapes non-ATS posting pages (one credit each); runs the search only when `WEB_SEARCH_BACKEND=firecrawl` |
 | `JOB_RADAR_SCHEDULER` | No | `on` | Set to `off` to stop the API server's Schedule loop, which starts Scheduled Runs (weekly Runs) |
