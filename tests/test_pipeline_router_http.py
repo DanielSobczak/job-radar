@@ -105,11 +105,6 @@ def test_pipeline_run_conflict_and_missing_status(fake_ai, monkeypatch):
         assert not_found_response.json()["status"] == "not_found"
 
 
-@pytest.fixture(autouse=True)
-def _default_search_backend(monkeypatch):
-    monkeypatch.delenv("WEB_SEARCH_BACKEND", raising=False)
-
-
 def _providers_by_name(client, profile: str = "default") -> dict[str, dict]:
     response = client.get("/api/pipeline/providers", params={"profile": profile})
     assert response.status_code == 200

@@ -36,14 +36,6 @@ SETTINGS = {
 }
 
 
-@pytest.fixture(autouse=True)
-def _default_search_backend(monkeypatch):
-    """Start from a deployment with no Search Backend chosen, whatever the ambient env says."""
-    monkeypatch.delenv("WEB_SEARCH_BACKEND", raising=False)
-    monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
-    monkeypatch.delenv("FIRECRAWL_API_KEY", raising=False)
-
-
 def _profile(tmp_path: Path, monkeypatch, content: str | None = CONFIG) -> Path:
     monkeypatch.setattr(profile_router, "PROFILES_DIR", tmp_path)
     profile_dir = tmp_path / "demo"

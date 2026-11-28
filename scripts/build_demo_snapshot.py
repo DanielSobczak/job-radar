@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -35,6 +37,23 @@ from src.score_normalization import normalize_persisted_priority
 
 
 _DEMO_LLM_PROVIDER = "gemini"  # registry key of the LLM Provider the static demo advertises
+
+
+@contextmanager
+def _demo_search_backend_env():
+    """Build providers.json as a fresh deployment: SerpApi (the default) selected and its key not set.
+
+    Without this the Web Search entry would follow whatever WEB_SEARCH_BACKEND and keys the
+    builder's shell happens to have.
+    """
+    pinned = ("WEB_SEARCH_BACKEND", "SERPAPI_API_KEY")
+    saved = {name: os.environ.pop(name, None) for name in pinned}
+    try:
+        yield
+    finally:
+        for name, value in saved.items():
+            if value is not None:
+                os.environ[name] = value
 
 
 def _now_iso() -> str:
@@ -237,7 +256,8 @@ def build_snapshot(profile: str, out_dir: Path, max_jobs: int, days: int) -> Non
     _write_model(out_dir / "stats-dismissed.json", DismissalStats(**store.get_dismissal_stats()))
     _write_model(out_dir / "stats-insights.json", _build_insights_response(store, profile, days))
 
-    _write_json(out_dir / "providers.json", [info.__dict__ for info in get_all_info()])
+    with _demo_search_backend_env():
+        _write_json(out_dir / "providers.json", [info.__dict__ for info in get_all_info()])
     _write_model(out_dir / "companies.json", _load_companies(profile))
 
     (out_dir / "profile-yaml.txt").write_text(
