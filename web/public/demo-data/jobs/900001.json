@@ -1,0 +1,59 @@
+{
+  "id": 900001,
+  "ats_platform": "greenhouse",
+  "company_slug": "stripe",
+  "company_name": "Stripe",
+  "title": "Backend Engineer, Billing/Tax - Dublin, Ireland",
+  "location": "N/A",
+  "url": "https://stripe.com/jobs/search?gh_jid=7217048?loc=dublin",
+  "posted_at": "2026-04-01T11:46:05-04:00",
+  "first_seen_at": "2026-04-10T13:15:58.489074",
+  "last_seen_at": "2026-04-11T18:47:55.082347",
+  "fit_score": 82,
+  "score_reasoning": "This role is an exceptional match for your profile. Your 7 years of backend experience and proven expertise building billing systems at Stackflo (€2M/month SaaS billing engine in Go, payment flows, Postgres-backed reliability) directly align with the Billing/Tax team's focus on subscription management and financial automation. The 2–12+ years range confirms senior-level positioning, and the role emphasizes Go and large-scale distributed systems—your core specialization. The location is listed as 'N/A', indicating global or remote-first flexibility, removing geographic friction. Event-driven architecture is listed as a preferred qualification; while you lack formal event-driven patterns beyond pub/sub, your microservices and job-queue background provide a strong bridge into this domain. This role supports your stated career direction: deepening technical leadership in high-scale financial systems.",
+  "score_breakdown": {
+    "dimensions": {
+      "tech_stack_match": 85,
+      "seniority_match": 82,
+      "remote_location_fit": 85,
+      "growth_potential": 85
+    },
+    "key_matches": [
+      "Billing/subscription systems",
+      "Go backend",
+      "Large-scale distributed systems",
+      "Stripe's financial infrastructure focus",
+      "Revenue operations platform",
+      "Python/Go language preferences"
+    ],
+    "red_flags": [
+      "Event-driven architecture is preferred—you have pub/sub consumer experience but limited producer/CQRS patterns",
+      "Location flexibility not explicit (N/A)—verify remote eligibility before applying, though global posting suggests positive signal"
+    ],
+    "fit_category": "core_fit",
+    "apply_priority": "high"
+  },
+  "scored_at": "2026-04-10T13:52:12.515227",
+  "status": "dismissed",
+  "application_status": null,
+  "applied_at": null,
+  "notes": null,
+  "next_stage_label": null,
+  "next_stage_date": null,
+  "next_stage_canonical_phase": null,
+  "next_stage_note": null,
+  "source": "pipeline",
+  "dismissal_reason": "Duplicate Posting",
+  "match_tier": "signal_match",
+  "salary": null,
+  "salary_min": null,
+  "salary_max": null,
+  "salary_currency": null,
+  "is_sparse": false,
+  "company_quality_signals": [],
+  "workplace_type": null,
+  "raw_location": null,
+  "description": "&lt;h2&gt;Who we are&lt;/h2&gt;\n&lt;h3&gt;About Stripe&lt;/h3&gt;\n&lt;p&gt;Stripe is a financial infrastructure platform for businesses. Millions of companies—from the world’s largest enterprises to the most ambitious startups—use Stripe to accept payments, grow their revenue, and accelerate new business opportunities. Our mission is to increase the GDP of the internet, and we have a staggering amount of work ahead. That means you have an unprecedented opportunity to put the global economy within everyone’s reach while doing the most important work of your career.&lt;/p&gt;\n&lt;h3&gt;About the team&lt;/h3&gt;\n&lt;p&gt;The Revenue and Financial Automation (RFA) team at Stripe is building a modern, revenue-focused, financial management platform for fast growing, digital native companies.&amp;nbsp;&lt;/p&gt;\n&lt;ul&gt;\n&lt;li&gt;&lt;strong&gt;Billing:&lt;/strong&gt; Hundreds of thousands of businesses of all sizes and types use Stripe Billing to collect revenue for recurring and one-time payments across a variety of different pricing models—from selling SaaS subscriptions, to orchestrating multi-stage contracts, delivering Usage-Based Billing, and providing recovery and retention tools to prevent customer churn.&lt;/li&gt;\n&lt;li&gt;&lt;strong&gt;Tax:&lt;/strong&gt; You know how everyone loves taxes? And it&#39;s such a simple, stable, and well-understood area? We handle all the sales-related taxes (across Checkout &amp;amp; Billing) and make it super easy to register, auto-collect the right amount of tax, and access the reports you need to file returns globally&lt;/li&gt;\n&lt;/ul&gt;\n&lt;p&gt;&lt;em&gt;Note: exact team matching for one of the pods will begin during final stages. Please note we may also consider you for different orgs based on your experience, location, etc. More information on our team matching process can be found&amp;nbsp;&lt;a href=&quot;https://docs.google.com/document/d/1zvJkO2c7GzukHG-_oqc5wbOLajpuh5FjbmZPcZPU1o0/edit?tab=t.0#heading=h.ahb3b6nrktv1&quot;&gt;here&lt;/a&gt;.&amp;nbsp;&lt;/em&gt;&lt;/p&gt;\n&lt;h2&gt;What you’ll do&lt;/h2&gt;\n&lt;p&gt;As an engineer on the team, you’ll be responsible for shaping and building a suite of products that let our users model and operate their business more efficiently. You will work on projects that span technologies, systems, and processes where you will design, build, test, and ship great code every day. In this cross functional role, you will collaborate with experts in infrastructure, security, design, and operations to build mission critical internal and external features that power Stripe users around the world.&amp;nbsp;&lt;/p&gt;\n&lt;h3&gt;Responsibilities&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;Design the next generation of Stripe products, to meet the high growth needs of our company and customers for years to come.&lt;/li&gt;\n&lt;li&gt;Deliver value through a strong collaborative and users-first approach with stakeholders and customers.&lt;/li&gt;\n&lt;li&gt;Mentor engineers to help them grow&lt;/li&gt;\n&lt;li&gt;Debug and solve critical production issues across services and multiple levels of the stack&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h2&gt;Who you are&lt;/h2&gt;\n&lt;p&gt;We’re looking for someone who meets the minimum requirements to be considered for the role. If you meet these requirements, you are encouraged to apply. The preferred qualifications are a bonus, not a requirement.&lt;/p&gt;\n&lt;h3&gt;Minimum requirements&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;2-12+ years of experience in backend software development&lt;/li&gt;\n&lt;li&gt;Ability to write high quality code (in programming languages like Go, Java, C/C++, etc.)&lt;/li&gt;\n&lt;li&gt;Hands-on experience contributing to or building large scale distributed systems&lt;/li&gt;\n&lt;li&gt;Strong collaboration skills, can work across workstreams within your team and contribute to your peers’ success&lt;/li&gt;\n&lt;li&gt;Have the ability to thrive on a high level of autonomy, responsibility, and think of yourself as entrepreneurial&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h3&gt;&lt;strong&gt;Preferred Qualifications&lt;/strong&gt;&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;Familiarity with event-driven architectures&lt;/li&gt;\n&lt;li&gt;Experience with subscription management, usage-based billing, or financial reporting systems&lt;/li&gt;\n&lt;li&gt;Interest in financial infrastructure and how businesses manage their revenue operations&lt;/li&gt;\n&lt;li&gt;Direct leadership and mentorship experience&lt;/li&gt;\n&lt;/ul&gt;",
+  "primary_posting_id": 30,
+  "duplicate_count": 0
+}

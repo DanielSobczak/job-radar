@@ -1096,6 +1096,13 @@ export interface components {
             workplace_type?: string | null;
             /** Raw Location */
             raw_location?: string | null;
+            /**
+             * Duplicate Count
+             * @default 0
+             */
+            duplicate_count: number;
+            /** Primary Posting Id */
+            primary_posting_id?: number | null;
             /** Days Since Applied */
             days_since_applied?: number | null;
             /** Latest Stage Label */
@@ -1461,6 +1468,17 @@ export interface components {
              */
             total: number;
         };
+        /** DuplicateLocation */
+        DuplicateLocation: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Location */
+            location: string;
+            /** Url */
+            url: string;
+        };
         /** EducationEntry */
         EducationEntry: {
             /** School */
@@ -1625,8 +1643,20 @@ export interface components {
             workplace_type?: string | null;
             /** Raw Location */
             raw_location?: string | null;
+            /**
+             * Duplicate Count
+             * @default 0
+             */
+            duplicate_count: number;
+            /** Primary Posting Id */
+            primary_posting_id?: number | null;
             /** Description */
             description?: string | null;
+            /**
+             * Duplicates
+             * @default []
+             */
+            duplicates: components["schemas"]["DuplicateLocation"][];
         };
         /** JobListResponse */
         JobListResponse: {
@@ -1722,6 +1752,13 @@ export interface components {
             workplace_type?: string | null;
             /** Raw Location */
             raw_location?: string | null;
+            /**
+             * Duplicate Count
+             * @default 0
+             */
+            duplicate_count: number;
+            /** Primary Posting Id */
+            primary_posting_id?: number | null;
         };
         /** ManualImportRequest */
         ManualImportRequest: {

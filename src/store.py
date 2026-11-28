@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Callable, Generator, Iterable, Literal
 
+from src.duplicates import location_label
 from src.models import CandidateJob, RawJob, ScoredJob, ScoringProvenance
 from src.salary import parse_salary_string
 from src.score_normalization import normalize_persisted_priority
@@ -2031,6 +2032,8 @@ class Store:
             " ORDER BY ev.scheduled_for ASC, ev.sort_order ASC, ev.id ASC "
             " LIMIT 1) AS next_stage_note, "
             "salary, salary_min, salary_max, salary_currency, is_sparse, "
+            "duplicate_of, "
+            "(SELECT COUNT(*) FROM jobs dup WHERE dup.duplicate_of = jobs.id) AS duplicate_count, "
             f"{JOB_IS_FRESH_SQL}"
         )
         
@@ -2705,14 +2708,33 @@ class Store:
                              AND ev.lifecycle_state = 'scheduled'
                            ORDER BY ev.scheduled_for ASC, ev.sort_order ASC, ev.id ASC
                            LIMIT 1) AS next_stage_note,
+                          (SELECT COUNT(*) FROM jobs dup WHERE dup.duplicate_of = jobs.id)
+                              AS duplicate_count,
                           {JOB_IS_FRESH_SQL}
                    FROM jobs
                    WHERE id = ?""",
                 (db_id,),
             ).fetchone()
-        if row is None:
-            return None
-        return dict(row)
+            if row is None:
+                return None
+            detail = dict(row)
+            copies = conn.execute(
+                "SELECT id, title, location, url FROM jobs WHERE duplicate_of = ?",
+                (db_id,),
+            ).fetchall()
+        detail["duplicates"] = sorted(
+            (
+                {
+                    "id": copy["id"],
+                    "title": copy["title"],
+                    "location": location_label(copy["title"], copy["location"]),
+                    "url": copy["url"],
+                }
+                for copy in copies
+            ),
+            key=lambda entry: (entry["location"].casefold(), entry["id"]),
+        )
+        return detail
 
     def delete_job(self, db_id: int) -> bool:
         """Hard-delete a job row and any dependent tracker events."""
