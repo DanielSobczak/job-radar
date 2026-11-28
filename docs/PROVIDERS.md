@@ -41,7 +41,7 @@ class ProviderInfo:
     display_name: str
     description: str
     shows_aggregator_badge: bool = False
-    unavailable_reason: Optional[str] = None  # e.g. "Set FIRECRAWL_API_KEY"
+    unavailable_reason: Optional[str] = None  # e.g. "Set SERPAPI_API_KEY"
     selected_by_default: bool = True          # pre-selected in the pipeline dialog
 ```
 
@@ -90,20 +90,20 @@ Current registry order:
 | `AdzunaProvider` | `adzuna` | Adzuna API (requires keys) |
 | `HimalayasProvider` | `himalayas` | Himalayas public API |
 | `JobicyProvider` | `jobicy` | Jobicy public API |
-| `WebSearchProvider` | `web_search` | Firecrawl search over the profile's Search Queries (opt-in, requires key) |
+| `WebSearchProvider` | `web_search` | Search Queries run through the active Search Backend, SerpApi or Firecrawl (opt-in, requires key) |
 
 Providers appear in the web UI in this registration order.
 
 ### Web Search (`web_search`)
 
-Runs the candidate's **Search Queries** through Firecrawl's search API (`POST /v2/search`) and turns the results into jobs. Search results are never scraped inline; non-ATS posting pages are scraped one by one with `POST /v2/scrape`. Configured in `search_config.yaml`, either directly or from the Settings page's Web Search tab (`GET|PUT /api/profile/{name}/web-search`):
+Runs the candidate's **Search Queries** through a **Search Backend** (`src/providers/search_backends.py`) and turns the results into jobs. `WEB_SEARCH_BACKEND` picks it: `serpapi` (default; `GET https://serpapi.com/search`, key `SERPAPI_API_KEY`) or `firecrawl` (`POST /v2/search`, key `FIRECRAWL_API_KEY`). A backend hands back a query's links one page at a time, so the provider handles a page before paying for the next. **Cost:** every SerpApi page is one SerpApi search with 10 results, so `max_results_per_query: 10` is one search per query and 50 is up to five; paging stops early on a short page or when the run caps are full. **Firecrawl stays the scraper:** search results are never scraped inline; non-ATS posting pages are scraped one by one with `POST /v2/scrape`, whichever Search Backend is active, and need `FIRECRAWL_API_KEY`. **Known issue, Firecrawl search:** since about Nov 2026 it has returned `/goto` redirect results instead of posting links on the NAS (not reproduced or captured). Reproduce it with one live search and fix it before switching `WEB_SEARCH_BACKEND` back to `firecrawl`. Configured in `search_config.yaml`, either directly or from the Settings page's Web Search tab (`GET|PUT /api/profile/{name}/web-search`):
 
 ```yaml
 providers:
   web_search:
     enabled: false              # pre-select in the pipeline dialog
-    recency: week               # day | week | month -> Firecrawl tbs qdr:d / qdr:w / qdr:m
-    max_results_per_query: 10   # Firecrawl limit per query (max 100)
+    recency: week               # day | week | month -> tbs qdr:d / qdr:w / qdr:m
+    max_results_per_query: 10   # links per query; SerpApi pages of 10, one search each (max 100)
     max_results_per_run: 50     # ATS postings fetched per run, across all queries
     max_scrapes_per_run: 10     # non-ATS pages scraped per run; 0 turns scraping off
     max_listings_per_run: 5     # company boards expanded from listing pages per run; 0 turns it off
@@ -112,7 +112,7 @@ providers:
       - '"staff engineer" fintech Berlin'
 ```
 
-- **Opt-in:** it runs only when named in `--source`, and the pipeline dialog pre-selects it only when `enabled: true`. It needs `FIRECRAWL_API_KEY` (env only). Without the key, `fetch_jobs()` logs once and returns `[]`, and `unavailable_reason()` returns "Set FIRECRAWL_API_KEY".
+- **Opt-in:** it runs only when named in `--source`, and the pipeline dialog pre-selects it only when `enabled: true`. It needs the active Search Backend's key (`SERPAPI_API_KEY` by default, `FIRECRAWL_API_KEY` for `firecrawl`; env only). Without it, `fetch_jobs()` logs once and returns `[]`, and `unavailable_reason()` returns "Set SERPAPI_API_KEY" (or "Set FIRECRAWL_API_KEY"). An unsupported `WEB_SEARCH_BACKEND` value makes the provider unavailable with a message naming the allowed values. Without `FIRECRAWL_API_KEY`, search still works but non-ATS pages are not scraped.
 - **Result to job:** each result URL goes through `resolve_job_ref`, which maps apply-page variants (`…/apply`, `…/application`, Workday `…/apply/applyManually`) and SmartRecruiters `{id}-{title-slug}` paths to the posting itself. Only single postings on a platform in `SINGLE_JOB_FETCHERS` are kept. Kept refs are deduplicated across queries on `(platform, company_slug, job_id)`, capped at `max_results_per_run`, and fetched with `fetch_supported_job`, so every job keeps its real ATS identity and merges with the same posting found by other providers.
 - **Non-ATS posting pages** (`src/providers/web_posting.py`): URLs that don't resolve to an ATS go through `posting_page()`, which keeps single postings and skips listing, search and social pages before any credit is spent. Kept pages are keyed by site identity: `ats_platform` is `linkedin`, `indeed` or the page's registrable domain; `job_id` is the LinkedIn `/jobs/view/…<id>`, the Indeed `jk`, or a 16-char hash of the URL without tracking params. Pages are deduplicated across queries on that key, capped at `max_scrapes_per_run`, and scraped with `formats: ["rawHtml"]` (default proxy). The schema.org `JobPosting` JSON-LD supplies title, company (`company_slug = slugify(hiringOrganization.name)`), description, location, `datePosted` and salary. A page without one is dropped. These jobs don't merge with the same posting on its ATS.
 - **Listing pages:** a result on an ATS company board that isn't a single posting (e.g. `jobs.ashbyhq.com/<company>`, `<company>.bamboohr.com/careers`) is expanded into the company's whole board through the bulk fetchers in `local_ats.FETCHERS` (`collect_all`). A non-ATS careers index (`is_careers_index()`, e.g. `acme.com/careers`) goes through `ats_detect.detect_ats` (one plain GET with redirects, cached per URL for the run) and is expanded the same way when it embeds or redirects to a supported board. Boards are deduplicated on `(platform, company_slug)` and capped at `max_listings_per_run`. The board is fetched with the company's `companies.yaml` entry when it has one; otherwise its name is humanized from the slug and the run logs a hint to add it. Nothing is written to `companies.yaml`. A job already returned in the run (as a single posting or from another board) is not returned again; a single posting whose identity came from an earlier board is not fetched again. Because `ats_detect` takes the first ATS link on the page, a detected board is expanded only when its slug matches the site's name (`board_matches_site()`: `acme.com` → `acme`, `acmeinc`) or it is in `companies.yaml`, so a job aggregator's `/jobs` page doesn't expand another company's board.
