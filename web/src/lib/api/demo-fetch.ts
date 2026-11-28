@@ -46,7 +46,9 @@ const DEMO_WEB_SEARCH_SETTINGS: WebSearchSettingsResponse = {
   max_scrapes_per_run: 10,
   max_listings_per_run: 5,
   queries: ['site:jobs.ashbyhq.com "senior python" remote', '"staff engineer" fintech Berlin'],
-  unavailable_reason: 'Set FIRECRAWL_API_KEY',
+  unavailable_reason: 'Set SERPAPI_API_KEY',
+  search_backend: 'SerpApi',
+  scraping_unavailable_reason: 'Set FIRECRAWL_API_KEY',
 }
 
 const DEMO_SCHEDULE: components['schemas']['ScheduleResponse'] = {

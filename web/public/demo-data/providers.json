@@ -58,5 +58,13 @@
     "display_name": "Jobicy",
     "description": "Remote jobs aggregator with EU coverage from Jobicy's public API.",
     "shows_aggregator_badge": false
+  },
+  {
+    "name": "web_search",
+    "display_name": "Web Search",
+    "description": "Runs your Search Queries through SerpApi, fetches matching ATS postings and company boards, and scrapes other posting pages.",
+    "shows_aggregator_badge": false,
+    "unavailable_reason": "Set SERPAPI_API_KEY",
+    "selected_by_default": false
   }
 ]
