@@ -27,7 +27,7 @@ def _score(store: Store, db_id: int) -> None:
         db_id=db_id,
         fit_score=80,
         reasoning="Good",
-        breakdown={"tech_stack_match": 4},
+        breakdown={"tech_stack_match": 4, "remote_location_fit": 40},
         key_matches=["Python"],
         missing_skills=["Rust"],
     )
@@ -108,6 +108,21 @@ def test_market_intelligence_excludes_duplicate_postings(store, scored_pair):
     assert sum(after["skip_reason_distribution"].values()) == 1
 
 
+def test_dashboard_stats_exclude_duplicate_postings_from_score_aggregates(store, scored_pair):
+    before = store.get_stats()
+    assert before["score_distribution"]["80-89"] == 2
+    assert sum(before["apply_priority_counts"].values()) == 2
+    assert before["high_priority_today"] == 2
+
+    _mark(store, scored_pair)
+    after = store.get_stats()
+
+    assert after["score_distribution"]["80-89"] == 1
+    assert sum(after["apply_priority_counts"].values()) == 1
+    assert after["high_priority_today"] == 1
+    assert after["total_jobs"] == 2
+
+
 @pytest.mark.api
 def test_stats_caches_refresh_after_duplicate_postings_are_marked(bind_store, scored_pair):
     store = bind_store(stats_router)
@@ -129,3 +144,13 @@ def test_dismissal_stats_endpoint_lists_duplicate_posting_reason(client, bind_st
     body = client.get("/api/stats/dismissed").json()
 
     assert body["reasons"]["Duplicate Posting"] == 1
+
+
+@pytest.mark.api
+def test_dismissal_stats_endpoint_lists_ignored_company_reason(client, bind_store, scored_pair):
+    store = bind_store(stats_router)
+    assert store.apply_ignored_companies(frozenset({"acme"})) == {"dismissed": 2, "restored": 0}
+
+    body = client.get("/api/stats/dismissed").json()
+
+    assert body["reasons"]["Ignored Company"] == 2

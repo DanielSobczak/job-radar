@@ -1895,7 +1895,7 @@ class Store:
                 "SELECT COUNT(*) FROM jobs WHERE first_seen_at >= ? AND status NOT IN ('dismissed', 'archived')", (week_ago,)
             ).fetchone()[0]
             high_priority_today_rows = conn.execute(
-                "SELECT fit_score, score_breakdown FROM jobs WHERE first_seen_at >= ? AND score_breakdown IS NOT NULL AND status != 'archived'",
+                "SELECT fit_score, score_breakdown FROM jobs WHERE first_seen_at >= ? AND score_breakdown IS NOT NULL AND status != 'archived' AND duplicate_of IS NULL",
                 (today,),
             ).fetchall()
             scored = conn.execute(
@@ -1925,7 +1925,7 @@ class Store:
                 ("below-50", 0, 49),
             ]:
                 count = conn.execute(
-                    "SELECT COUNT(*) FROM jobs WHERE fit_score BETWEEN ? AND ?",
+                    "SELECT COUNT(*) FROM jobs WHERE fit_score BETWEEN ? AND ? AND duplicate_of IS NULL",
                     (low, high),
                 ).fetchone()[0]
                 distribution[label] = count
@@ -1933,7 +1933,7 @@ class Store:
             # Apply priority counts using normalized persisted score data
             priority_counts = {"high": 0, "medium": 0, "low": 0, "skip": 0}
             rows = conn.execute(
-                "SELECT fit_score, score_breakdown FROM jobs WHERE score_breakdown IS NOT NULL"
+                "SELECT fit_score, score_breakdown FROM jobs WHERE score_breakdown IS NOT NULL AND duplicate_of IS NULL"
             ).fetchall()
             for row in rows:
                 breakdown, apply_priority, skip_reason, _ = self._parse_score_breakdown_payload(row["score_breakdown"])
