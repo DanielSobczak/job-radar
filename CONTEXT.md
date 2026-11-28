@@ -51,3 +51,15 @@ _Avoid_: cron, timer, scheduled job
 **Scheduled Run**:
 A **Run** started by a **Profile**'s **Schedule**. It collects from the same **Job Providers** a **Manual Run** selects by default.
 _Avoid_: automatic job, background job, cron run
+
+**Duplicate Posting**:
+A posting of the same role as another posting from the same company, differing only in location, such as one city's copy of a role a company posts for hundreds of cities. A **Run** dismisses it without scoring and links it to the role's **Primary Posting**.
+_Avoid_: clone, copy, repost, spam
+
+**Primary Posting**:
+The one posting of a role that the **Run** keeps, scores and shows on the board when the role also has **Duplicate Postings**. The board shows how many other locations it's posted in.
+_Avoid_: representative, master, canonical posting
+
+**Ignored Companies**:
+A **Profile**'s list of companies whose postings it never wants. A **Run** dismisses their postings, and taking a company off the list brings its postings back.
+_Avoid_: blocklist, blacklist, muted companies
