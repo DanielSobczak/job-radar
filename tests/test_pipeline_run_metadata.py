@@ -270,7 +270,11 @@ def _run_scored_pipeline(monkeypatch, tmp_path, capsys, jobs, scores):
 
 def test_final_stats_count_only_scored_postings_at_or_above_the_minimum_score(monkeypatch, tmp_path, capsys):
     template = _make_raw_job()
-    jobs = [replace(template, job_id="a"), replace(template, job_id="b")]
+    # Distinct roles: identical copies would be collapsed as Duplicate Postings.
+    jobs = [
+        replace(template, job_id="a", title="Platform Engineer", description="Python platform engineering with backend systems."),
+        replace(template, job_id="b", title="Data Engineer", description="Spark pipelines, warehouses and analytics tooling."),
+    ]
 
     stats = _run_scored_pipeline(monkeypatch, tmp_path, capsys, jobs, scores=[80, 30])
 
