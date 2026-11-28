@@ -35,6 +35,14 @@ keywords:
     - "\\bjunior\\b"
     - "\\bon-?site\\s+only\\b"
 
+  # Ignored Companies — never show postings from these companies. Plain names (not
+  # regex), matched case-insensitively against the company name or its slug. Existing
+  # postings are dismissed on the next Run; remove an entry to bring them back.
+  # Tracked postings and manual imports are never touched.
+  # company_exclusions:
+  #   - "Example Corp"
+  #   - "examplecorp"
+
   # Skip jobs whose location string matches these.
   location_exclusions:
     - "\\b(us only|usa only|north america only|india|latam|australia|asia)\\b"

@@ -1759,7 +1759,8 @@ class Store:
         two or more such postings, so a Run with nothing new can still collapse saved copies.
         """
         eligible = (
-            "duplicate_of IS NULL AND COALESCE(dismissal_reason, '') != 'Duplicate Posting' "
+            "duplicate_of IS NULL "
+            "AND COALESCE(dismissal_reason, '') NOT IN ('Duplicate Posting', 'Ignored Company') "
             f"AND (scored_at IS NOT NULL OR {self._PROTECTED_SQL})"
         )
         wanted = set(companies)
@@ -1957,6 +1958,49 @@ class Store:
             "score_distribution": distribution,
             "apply_priority_counts": priority_counts,
         }
+
+    def apply_ignored_companies(self, ignored: frozenset[str]) -> dict[str, int]:
+        """Dismiss untracked pipeline postings of Ignored Companies and restore the rest.
+
+        `ignored` holds casefolded company names or slugs. Postings that are new or scored
+        are dismissed with reason "Ignored Company". Postings dismissed with that reason whose
+        company is no longer listed go back to scored if they were scored, otherwise to new.
+        Tracked postings and manual imports are never touched.
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""SELECT id, company_name, company_slug, status, dismissal_reason,
+                           scored_at IS NOT NULL AS was_scored
+                    FROM jobs
+                    WHERE NOT {self._PROTECTED_SQL}
+                      AND (status IN ('new', 'scored') OR dismissal_reason = 'Ignored Company')"""
+            ).fetchall()
+            to_dismiss, to_scored, to_new = [], [], []
+            for row in rows:
+                listed = bool(ignored) and (
+                    (row["company_name"] or "").strip().casefold() in ignored
+                    or (row["company_slug"] or "").strip().casefold() in ignored
+                )
+                if listed and row["status"] in ("new", "scored"):
+                    to_dismiss.append(row["id"])
+                elif not listed and row["status"] == "dismissed" and row["dismissal_reason"] == "Ignored Company":
+                    (to_scored if row["was_scored"] else to_new).append(row["id"])
+            for ids, sql in (
+                (to_dismiss, "SET status = 'dismissed', dismissal_reason = 'Ignored Company'"),
+                (to_scored, "SET status = 'scored', dismissal_reason = NULL"),
+                (to_new, "SET status = 'new', dismissal_reason = NULL"),
+            ):
+                for start in range(0, len(ids), 900):
+                    chunk = ids[start:start + 900]
+                    placeholders = ",".join("?" for _ in chunk)
+                    conn.execute(f"UPDATE jobs {sql} WHERE id IN ({placeholders})", chunk)
+        changed = len(to_dismiss) + len(to_scored) + len(to_new)
+        if changed:
+            self.set_metadata("last_job_status_change_at", datetime.utcnow().isoformat())
+            logger.info(
+                "Ignored Companies: dismissed %d, restored %d", len(to_dismiss), len(to_scored) + len(to_new)
+            )
+        return {"dismissed": len(to_dismiss), "restored": len(to_scored) + len(to_new)}
 
     def get_dismissal_stats(self) -> dict:
         """Get breakdown of dismissal reasons for the audit report."""
@@ -3005,6 +3049,7 @@ class Store:
     # the "Ignored Company" dismissal reason here.
     _RESCORE_EXCLUSIONS_SQL = (
         "duplicate_of IS NULL",
+        "COALESCE(dismissal_reason, '') != 'Ignored Company'",
     )
 
     def get_jobs_for_rescore(
