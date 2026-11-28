@@ -176,7 +176,7 @@ Current built-ins include:
 - `adzuna`
 - `himalayas`
 - `jobicy`
-- `web_search` (opt-in; Firecrawl search over the profile's Search Queries)
+- `web_search` (opt-in; the profile's Search Queries run through a Search Backend, SerpApi by default or Firecrawl via `WEB_SEARCH_BACKEND`; non-ATS pages are scraped through Firecrawl)
 
 ### Hydration
 
