@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from api.main import app
@@ -104,6 +105,11 @@ def test_pipeline_run_conflict_and_missing_status(fake_ai, monkeypatch):
         assert not_found_response.json()["status"] == "not_found"
 
 
+@pytest.fixture(autouse=True)
+def _default_search_backend(monkeypatch):
+    monkeypatch.delenv("WEB_SEARCH_BACKEND", raising=False)
+
+
 def _providers_by_name(client, profile: str = "default") -> dict[str, dict]:
     response = client.get("/api/pipeline/providers", params={"profile": profile})
     assert response.status_code == 200
@@ -161,3 +167,24 @@ def test_web_search_is_selected_by_default_only_when_profile_opts_in(monkeypatch
         others = [p for name, p in providers.items() if name != "web_search"]
         assert others and all(p["selected_by_default"] for p in others)
         assert all(p["unavailable_reason"] is None for p in others)
+
+
+def test_providers_describe_and_gate_web_search_per_search_backend(monkeypatch, tmp_path):
+    monkeypatch.setattr("api.deps.PROFILES_DIR", tmp_path)
+    _write_profile(tmp_path, "default", "keywords: {}\n")
+    monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
+    monkeypatch.delenv("FIRECRAWL_API_KEY", raising=False)
+
+    with TestClient(app) as client:
+        serpapi = _providers_by_name(client)["web_search"]
+        monkeypatch.setenv("WEB_SEARCH_BACKEND", "firecrawl")
+        firecrawl = _providers_by_name(client)["web_search"]
+        monkeypatch.setenv("WEB_SEARCH_BACKEND", "bing")
+        unsupported = _providers_by_name(client)["web_search"]
+
+    assert "through SerpApi" in serpapi["description"]
+    assert serpapi["unavailable_reason"] == "Set SERPAPI_API_KEY"
+    assert "through Firecrawl" in firecrawl["description"]
+    assert firecrawl["unavailable_reason"] == "Set FIRECRAWL_API_KEY"
+    assert "SerpApi" not in unsupported["description"] and "Firecrawl" not in unsupported["description"]
+    assert unsupported["unavailable_reason"] == "Unsupported WEB_SEARCH_BACKEND 'bing' (serpapi, firecrawl)"
