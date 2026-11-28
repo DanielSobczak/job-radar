@@ -6,7 +6,7 @@ from api.routers import jobs as jobs_router
 pytestmark = pytest.mark.api
 
 
-def _seed_primary_with_copies(store, raw_job_factory):
+def _seed_primary_with_duplicates(store, raw_job_factory):
     """A scored Primary plus two Duplicate Postings (one with a title suffix, one without)."""
     base = {"company_slug": "speechify", "company_name": "Speechify", "description": "Lead Android."}
     store.upsert_jobs(
@@ -34,8 +34,8 @@ def _seed_primary_with_copies(store, raw_job_factory):
     return ids
 
 
-def test_board_list_returns_primary_with_count_and_without_copies(store, raw_job_factory, bind_store, client):
-    ids = _seed_primary_with_copies(store, raw_job_factory)
+def test_board_list_returns_primary_with_count_and_without_duplicates(store, raw_job_factory, bind_store, client):
+    ids = _seed_primary_with_duplicates(store, raw_job_factory)
     bind_store(jobs_router)
 
     board = client.get("/api/jobs", params={"status": "new,scored"}).json()
@@ -52,7 +52,7 @@ def test_board_list_returns_primary_with_count_and_without_copies(store, raw_job
 
 
 def test_primary_detail_lists_duplicates_with_location_labels(store, raw_job_factory, bind_store, client):
-    ids = _seed_primary_with_copies(store, raw_job_factory)
+    ids = _seed_primary_with_duplicates(store, raw_job_factory)
     bind_store(jobs_router)
 
     detail = client.get(f"/api/jobs/{ids['p']}").json()
@@ -65,7 +65,7 @@ def test_primary_detail_lists_duplicates_with_location_labels(store, raw_job_fac
 
 
 def test_duplicate_posting_detail_links_to_primary(store, raw_job_factory, bind_store, client):
-    ids = _seed_primary_with_copies(store, raw_job_factory)
+    ids = _seed_primary_with_duplicates(store, raw_job_factory)
     bind_store(jobs_router)
 
     detail = client.get(f"/api/jobs/{ids['d1']}").json()

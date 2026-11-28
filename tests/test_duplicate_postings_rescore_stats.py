@@ -6,18 +6,13 @@ from src.models import RawJob
 from src.store import Store
 
 
-def _raw(job_id: str, title: str) -> RawJob:
-    return RawJob(
-        ats_platform="ashby",
-        company_slug="acme",
-        company_name="Acme",
+def _raw(raw_job_factory, job_id: str, title: str) -> RawJob:
+    return raw_job_factory(
         job_id=job_id,
         title=title,
         location="Berlin, Germany",
         url=f"https://example.com/{job_id}",
         description="Identical description for the role.",
-        posted_at="2026-04-08T00:00:00Z",
-        fetched_at="2026-04-08T00:00:00Z",
         salary="$100k - $120k",
     )
 
@@ -34,9 +29,9 @@ def _score(store: Store, db_id: int) -> None:
 
 
 @pytest.fixture
-def scored_pair(store: Store):
+def scored_pair(store: Store, raw_job_factory):
     """A scored Primary and a second scored posting of the role, not yet marked as a Duplicate Posting."""
-    store.upsert_jobs([_raw("primary", "Engineer"), _raw("duplicate", "Engineer - Paris")])
+    store.upsert_jobs([_raw(raw_job_factory, "primary", "Engineer"), _raw(raw_job_factory, "duplicate", "Engineer - Paris")])
     ids = {c.job_id: c.db_id for c in store.get_unscored()}
     for db_id in ids.values():
         _score(store, db_id)
@@ -57,8 +52,8 @@ def test_rescore_selection_skips_duplicate_postings(store, scored_pair, scope):
     assert {j.job_id for j in store.get_jobs_for_rescore(scope=scope)} == {"primary"}
 
 
-def test_rescore_selection_skips_duplicate_postings_in_every_scope(store):
-    store.upsert_jobs([_raw("primary", "Engineer"), _raw("duplicate", "Engineer - Paris")])
+def test_rescore_selection_skips_duplicate_postings_in_every_scope(store, raw_job_factory):
+    store.upsert_jobs([_raw(raw_job_factory, "primary", "Engineer"), _raw(raw_job_factory, "duplicate", "Engineer - Paris")])
     ids = {c.job_id: c.db_id for c in store.get_unscored()}
     # A Duplicate Posting that looks eligible under every scope: unscored/new, and a failed score.
     with store._connect() as conn:
