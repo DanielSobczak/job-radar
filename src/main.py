@@ -29,7 +29,7 @@ from src.models import CandidateJob, RawJob
 from src.providers.ats_resolvers import SINGLE_JOB_FETCHERS
 from src.providers import PROVIDER_REGISTRY, ProviderContext
 from src.duplicates import collapse_candidates
-from src.prefilter import IGNORED_COMPANY_REASON, ignored_company_names, prefilter
+from src.prefilter import ignored_company_names, prefilter
 from src.reporter import (
     print_candidates,
     print_results,
@@ -578,16 +578,14 @@ async def run() -> None:
             
             candidates_raw = [j for j in candidates_raw if j.description]
 
-        candidates, rejected = prefilter(candidates_raw, keywords_config, progress_callback=pre_p_callback)
-
-        # Tracked postings and manual imports are never dismissed as an Ignored Company.
-        ignored_rejects = [j for j, r in rejected if r == IGNORED_COMPANY_REASON and j.db_id]
-        if ignored_rejects:
-            info = store.get_duplicate_member_info([j.db_id for j in ignored_rejects])
-            kept = {j.db_id for j in ignored_rejects if info.get(j.db_id, {}).get("protected")}
-            if kept:
-                candidates.extend(j for j in ignored_rejects if j.db_id in kept)
-                rejected = [(j, r) for j, r in rejected if j.db_id not in kept]
+        # Tracked postings and manual imports are never dismissed as an Ignored Company,
+        # but still go through the title, exclusion and location checks.
+        protected_ids = store.get_protected_ids(
+            j.db_id for j in candidates_raw if getattr(j, "db_id", None)
+        )
+        candidates, rejected = prefilter(
+            candidates_raw, keywords_config, progress_callback=pre_p_callback, protected_ids=protected_ids
+        )
 
         if args.json_progress:
             emit_progress(3, "Pre-filtering", f"Finalizing {len(rejected) + len(candidates)} results...")

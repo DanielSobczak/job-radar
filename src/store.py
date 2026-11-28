@@ -1750,6 +1750,21 @@ class Store:
                     }
         return info
 
+    def get_protected_ids(self, db_ids: Iterable[int]) -> set[int]:
+        """Ids among ``db_ids`` that are tracked postings or manual imports."""
+        ids = list(db_ids)
+        protected: set[int] = set()
+        with self._connect() as conn:
+            for start in range(0, len(ids), 900):
+                chunk = ids[start:start + 900]
+                placeholders = ",".join("?" for _ in chunk)
+                rows = conn.execute(
+                    f"SELECT id FROM jobs WHERE id IN ({placeholders}) AND {self._PROTECTED_SQL}",
+                    chunk,
+                ).fetchall()
+                protected.update(row["id"] for row in rows)
+        return protected
+
     def get_saved_group_members(self, companies: Iterable[tuple[str, str]]) -> list[dict]:
         """Saved postings that can take part in Duplicate Posting grouping.
 

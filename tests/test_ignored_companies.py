@@ -206,3 +206,25 @@ def test_rescore_never_selects_ignored_company_postings(h):
     h.scored_batches.clear()
     h.run([], "--rescore", "--rescore-scope", "all")
     assert h.scored == ["x2"]
+
+
+def test_tracked_posting_of_an_ignored_company_still_goes_through_the_title_filter(h):
+    h.store.upsert_jobs([_acme("t1", title="Office Manager")])
+    h.store.update_application_status(_row(h, "t1")["id"], "applied")
+    h.keywords["company_exclusions"] = ["acme"]
+
+    h.run([])
+
+    assert _row(h, "t1")["dismissal_reason"] == "Failed Title Filter"
+    assert h.scored == []
+
+
+def test_tracked_posting_of_an_ignored_company_that_passes_the_filter_is_scored(h):
+    h.store.upsert_jobs([_acme("t2", title="Backend Engineer")])
+    h.store.update_application_status(_row(h, "t2")["id"], "applied")
+    h.keywords["company_exclusions"] = ["acme"]
+
+    h.run([])
+
+    assert _row(h, "t2")["status"] != "dismissed"
+    assert h.scored == ["t2"]
