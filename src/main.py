@@ -28,6 +28,7 @@ from src.description_hydration import (
 from src.models import CandidateJob, RawJob
 from src.providers.ats_resolvers import SINGLE_JOB_FETCHERS
 from src.providers import PROVIDER_REGISTRY, ProviderContext
+from src.duplicates import collapse_candidates
 from src.prefilter import prefilter
 from src.reporter import (
     print_candidates,
@@ -586,6 +587,14 @@ async def run() -> None:
         if args.json_progress:
             emit_progress(3, "Pre-filtering", f"{len(candidates)} candidates")
         logger.info("%d candidates after full pre-filter", len(candidates))
+
+        if not skip_collection:
+            candidates, duplicates_found = collapse_candidates(candidates, store, keywords_config)
+            logger.info(
+                "Found %d Duplicate Postings among this Run's candidates; %d go to scoring",
+                duplicates_found,
+                len(candidates),
+            )
     else:
         # For rescore, we skip pre-filtering entirely
         candidates = candidates_raw
@@ -600,6 +609,8 @@ async def run() -> None:
         "candidates": len(candidates),
         "total_duration": format_duration(timer.get_total_duration()),
     }
+    if not skip_collection:
+        scan_stats["duplicate_postings"] = duplicates_found
     if aggregator_requested:
         scan_stats["aggregator_sync"] = "incomplete" if aggregator_incomplete else "complete"
 
