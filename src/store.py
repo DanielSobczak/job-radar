@@ -2018,9 +2018,6 @@ class Store:
         changed = len(to_dismiss) + len(to_scored) + len(to_new)
         if changed:
             self.set_metadata("last_job_status_change_at", datetime.utcnow().isoformat())
-            logger.info(
-                "Ignored Companies: dismissed %d, restored %d", len(to_dismiss), len(to_scored) + len(to_new)
-            )
         return {"dismissed": len(to_dismiss), "restored": len(to_scored) + len(to_new)}
 
     def get_dismissal_stats(self) -> dict:

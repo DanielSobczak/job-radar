@@ -468,7 +468,12 @@ async def run() -> None:
         logger.info("Found %d new jobs (from %d raw)", new_jobs_count, len(raw_jobs))
 
         # Apply Ignored Companies to saved postings before new postings are read.
-        store.apply_ignored_companies(ignored_company_names(keywords_config))
+        ignored_result = store.apply_ignored_companies(ignored_company_names(keywords_config))
+        logger.info(
+            "Ignored Companies: dismissed %d, restored %d",
+            ignored_result["dismissed"],
+            ignored_result["restored"],
+        )
 
         companies_scanned = ", ".join(args.source)
         timer.reset_stage()

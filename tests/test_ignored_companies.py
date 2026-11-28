@@ -228,3 +228,13 @@ def test_tracked_posting_of_an_ignored_company_that_passes_the_filter_is_scored(
 
     assert _row(h, "t2")["status"] != "dismissed"
     assert h.scored == ["t2"]
+
+
+def test_run_log_reports_ignored_companies_changes(h, caplog):
+    _seed(h, [_acme("l1"), _acme("l2")], score=70)
+    h.keywords["company_exclusions"] = ["acme"]
+
+    with caplog.at_level("INFO"):
+        h.run([])
+
+    assert "Ignored Companies: dismissed 2, restored 0" in caplog.text
