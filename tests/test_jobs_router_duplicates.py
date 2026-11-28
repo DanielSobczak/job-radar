@@ -38,7 +38,7 @@ def test_board_list_returns_primary_with_count_and_without_copies(store, raw_job
     ids = _seed_primary_with_copies(store, raw_job_factory)
     bind_store(jobs_router)
 
-    board = client.get("/api/jobs", params={"status": ["new", "scored"]}).json()
+    board = client.get("/api/jobs", params={"status": "new,scored"}).json()
 
     assert [job["id"] for job in board["jobs"]] == [ids["p"]]
     assert board["jobs"][0]["duplicate_count"] == 2
