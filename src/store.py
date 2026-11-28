@@ -2781,6 +2781,7 @@ class Store:
                         COUNT(*) as scored
                     FROM jobs
                     WHERE scored_at IS NOT NULL
+                      AND duplicate_of IS NULL
                       AND date(scored_at) >= date('now', ?)
                     GROUP BY date(scored_at)
                 ),
@@ -2805,7 +2806,7 @@ class Store:
 
             # Skill frequency from key_matches in score_breakdown
             breakdown_rows = conn.execute(
-                "SELECT score_breakdown FROM jobs WHERE score_breakdown IS NOT NULL AND fit_score IS NOT NULL"
+                "SELECT score_breakdown FROM jobs WHERE score_breakdown IS NOT NULL AND fit_score IS NOT NULL AND duplicate_of IS NULL"
             ).fetchall()
 
             funnel_rows = conn.execute("""
@@ -2814,7 +2815,8 @@ class Store:
                     application_status,
                     fit_score,
                     score_breakdown,
-                    match_tier
+                    match_tier,
+                    duplicate_of
                 FROM jobs
                 WHERE date(first_seen_at) >= date('now', ?)
             """, (f"-{days} days",)).fetchall()
@@ -2839,6 +2841,7 @@ class Store:
                 SELECT date(scored_at) as day, AVG(fit_score) as avg_score
                 FROM jobs
                 WHERE scored_at IS NOT NULL AND fit_score IS NOT NULL
+                  AND duplicate_of IS NULL
                   AND date(scored_at) >= date('now', ?)
                 GROUP BY date(scored_at)
                 ORDER BY day ASC
@@ -2866,7 +2869,7 @@ class Store:
                 funnel_counts["passed_prefilter"] += 1
             if row["application_status"] is not None:
                 funnel_counts["applied"] += 1
-            if row["score_breakdown"]:
+            if row["score_breakdown"] and row["duplicate_of"] is None:
                 breakdown, apply_priority, skip_reason, _ = self._parse_score_breakdown_payload(row["score_breakdown"])
                 normalized_priority, _ = normalize_persisted_priority(
                     row["fit_score"],
@@ -2912,6 +2915,7 @@ class Store:
             rows = conn.execute(
                 """SELECT score_breakdown, location, salary, salary_min, salary_max, salary_currency FROM jobs
                    WHERE scored_at IS NOT NULL
+                     AND duplicate_of IS NULL
                      AND date(scored_at) >= date('now', ?)""",
                 (f"-{days} days",)
             ).fetchall()
@@ -2997,6 +3001,12 @@ class Store:
 
     # ── Rescore support ─────────────────────────────────────────────
 
+    # Postings a bulk rescore must never select, in any scope. Ticket 05 adds
+    # the "Ignored Company" dismissal reason here.
+    _RESCORE_EXCLUSIONS_SQL = (
+        "duplicate_of IS NULL",
+    )
+
     def get_jobs_for_rescore(
         self,
         scope: Literal["all", "failed_recent", "unscored_new", "recent_scored"] = "all",
@@ -3039,7 +3049,8 @@ class Store:
                 f"""
                 SELECT *
                 FROM jobs
-                WHERE {where_sql}
+                WHERE ({where_sql})
+                  AND {" AND ".join(self._RESCORE_EXCLUSIONS_SQL)}
                 ORDER BY
                     CASE WHEN scored_at IS NULL THEN first_seen_at ELSE scored_at END DESC
                 """,
