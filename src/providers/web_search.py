@@ -29,9 +29,13 @@ from src.providers import local_ats
 from src.providers.ats_resolvers import SINGLE_JOB_FETCHERS, _humanize_slug, fetch_supported_job
 from src.providers.search_backends import (
     RECENCY_TBS,
+    FIRECRAWL_OUT_OF_CREDITS_STATUS,
+    FIRECRAWL_REQUEST_TIMEOUT,
+    SearchBackend,
     SearchError,
     SearchOutOfCredits,
     active_backend,
+    selected_backend,
 )
 from src.providers.utils import slugify
 from src.providers.web_posting import (
@@ -48,8 +52,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 FIRECRAWL_SCRAPE_URL = "https://api.firecrawl.dev/v2/scrape"
-FIRECRAWL_REQUEST_TIMEOUT = 30
-FIRECRAWL_OUT_OF_CREDITS_STATUS = 402
+SCRAPE_KEY_ENV = "FIRECRAWL_API_KEY"
 
 MAX_RESULTS_PER_QUERY = 100
 DEFAULT_RECENCY = "week"
@@ -60,8 +63,8 @@ DEFAULT_MAX_LISTINGS_PER_RUN = 5
 FETCH_CONCURRENCY = 5
 
 
-class _OutOfCredits(Exception):
-    pass
+class _ScrapeOutOfCredits(Exception):
+    """Firecrawl refused a scrape (402). Distinct from SearchOutOfCredits, which ends searching."""
 
 
 def _settings(config: dict[str, Any]) -> dict[str, Any]:
@@ -154,7 +157,7 @@ async def _fetch_one(
 
 
 async def _scrape(client: httpx.AsyncClient, api_key: str, url: str) -> str:
-    """Return the page's raw HTML ("" when the site answered with an error). Raises _OutOfCredits or httpx errors."""
+    """Return the page's raw HTML ("" when the site answered with an error). Raises _ScrapeOutOfCredits or httpx errors."""
     response = await client.post(
         FIRECRAWL_SCRAPE_URL,
         headers={"Authorization": f"Bearer {api_key}"},
@@ -162,7 +165,7 @@ async def _scrape(client: httpx.AsyncClient, api_key: str, url: str) -> str:
         timeout=FIRECRAWL_REQUEST_TIMEOUT,
     )
     if response.status_code == FIRECRAWL_OUT_OF_CREDITS_STATUS:
-        raise _OutOfCredits()
+        raise _ScrapeOutOfCredits()
     response.raise_for_status()
     payload = response.json()
     data = payload.get("data") if isinstance(payload, dict) else None
@@ -182,11 +185,11 @@ async def _scrape_one(
     api_key: str,
     page: PostingPage,
 ) -> RawJob | None:
-    """Scrape one posting page. Only _OutOfCredits escapes; any other failure drops the page."""
+    """Scrape one posting page. Only _ScrapeOutOfCredits escapes; any other failure drops the page."""
     async with semaphore:
         try:
             html = await _scrape(client, api_key, page.url)
-        except _OutOfCredits:
+        except _ScrapeOutOfCredits:
             raise
         except Exception as exc:
             logger.warning("Web Search: scrape failed for %s: %s", page.url, exc)
@@ -277,18 +280,27 @@ class WebSearchProvider:
 
     @property
     def description(self) -> str:
-        backend, _ = active_backend()
+        backend = selected_backend()
         service = backend.display_name if backend else "your Search Backend"
         return (
             f"Runs your Search Queries through {service}, fetches matching ATS postings and company "
             "boards, and scrapes other posting pages."
         )
 
-    def unavailable_reason(self) -> str | None:
+    @staticmethod
+    def _availability() -> tuple[SearchBackend | None, str | None]:
+        """The active Search Backend (None when unusable) and the reason it can't run, if any."""
         backend, reason = active_backend()
         if backend is None:
-            return reason
-        return None if os.getenv(backend.key_env) else f"Set {backend.key_env}"
+            return None, reason
+        return backend, None if os.getenv(backend.key_env) else f"Set {backend.key_env}"
+
+    def unavailable_reason(self) -> str | None:
+        return self._availability()[1]
+
+    def scraping_unavailable_reason(self) -> str | None:
+        """Why posting pages can't be scraped. Scraping always uses Firecrawl, whichever Search Backend is active."""
+        return None if os.getenv(SCRAPE_KEY_ENV) else f"Set {SCRAPE_KEY_ENV}"
 
     def selected_by_default(self, config: dict[str, Any]) -> bool:
         # Opt-in: every run spends search and scrape credits.
@@ -299,12 +311,10 @@ class WebSearchProvider:
         ctx: ProviderContext,
         progress_callback: ProgressCallback = None,
     ) -> list[RawJob]:
-        reason = self.unavailable_reason()
-        if reason:
+        backend, reason = self._availability()
+        if backend is None or reason:
             logger.info("Web Search: %s; skipping", reason)
             return []
-        backend, _ = active_backend()
-        assert backend is not None
         api_key = os.environ[backend.key_env]
 
         config = ctx.config if isinstance(ctx.config, dict) else {}
@@ -315,7 +325,7 @@ class WebSearchProvider:
             return []
 
         # Scraping always goes through Firecrawl, whichever Search Backend is active.
-        scrape_key = os.getenv("FIRECRAWL_API_KEY")
+        scrape_key = os.getenv(SCRAPE_KEY_ENV)
         scraping = bool(scrape_key)
         if not scraping:
             logger.info("Web Search: scraping is off (set FIRECRAWL_API_KEY to scrape posting pages)")
@@ -355,12 +365,12 @@ class WebSearchProvider:
                     kept.append(job)
             return kept
 
-        async def handle_page(urls: list[str], stats: _QueryStats) -> None:
+        async def handle_result_page(urls: list[str], stats: _QueryStats) -> None:
             """Turn one page of result links into jobs, counting what happened into `stats`."""
             nonlocal scraping
             refs = [resolve_job_ref(url) for url in urls]
             resolved = [ref for ref in refs if _is_single_posting(ref)]
-            pages = [page for page in (posting_page(ref.url) for ref in refs if not ref.platform) if page]
+            posting_pages = [page for page in (posting_page(ref.url) for ref in refs if not ref.platform) if page]
             boards = [board for board in (_board(ref) for ref in refs) if board]
             careers = [ref.url for ref in refs if not ref.platform and is_careers_index(ref.url)]
             if settings.listings_per_run and len(seen_boards) < settings.listings_per_run:
@@ -390,8 +400,9 @@ class WebSearchProvider:
                 seen_refs.add(key)
                 new_refs.append(ref)
 
-            new_pages: list[PostingPage] = []
-            for page in pages if scrape_cap() else []:
+            scraping_blocked = not scrape_cap()
+            new_posting_pages: list[PostingPage] = []
+            for page in posting_pages if not scraping_blocked else []:
                 if page.key in seen_pages:
                     continue
                 # A scraped page's company_slug comes from its JSON-LD, so match on site and id.
@@ -402,7 +413,7 @@ class WebSearchProvider:
                     cap_rejected = True
                     continue
                 seen_pages.add(page.key)
-                new_pages.append(page)
+                new_posting_pages.append(page)
 
             new_boards: list[tuple[str, str]] = []
             for board in boards if settings.listings_per_run else []:
@@ -420,11 +431,11 @@ class WebSearchProvider:
                 if job is not None
             ]
             scrape_results = await asyncio.gather(
-                *(_scrape_one(client, semaphore, scrape_key or "", page) for page in new_pages),
+                *(_scrape_one(client, semaphore, scrape_key or "", page) for page in new_posting_pages),
                 return_exceptions=True,
             )
             extracted = [job for job in scrape_results if isinstance(job, RawJob)]
-            scrape_out_of_credits = any(isinstance(result, _OutOfCredits) for result in scrape_results)
+            scrape_out_of_credits = any(isinstance(result, _ScrapeOutOfCredits) for result in scrape_results)
             if scrape_out_of_credits and scraping:
                 scraping = False
                 logger.warning(
@@ -432,7 +443,7 @@ class WebSearchProvider:
                     "(searches and ATS fetches carry on)"
                 )
             productive_pages.update(
-                page.key for page, result in zip(new_pages, scrape_results) if isinstance(result, RawJob)
+                page.key for page, result in zip(new_posting_pages, scrape_results) if isinstance(result, RawJob)
             )
             board_jobs = await _fetch_boards(new_boards, ctx.companies, runtime_config)
             productive_boards.update((job.ats_platform, job.company_slug.lower()) for job in board_jobs)
@@ -447,11 +458,11 @@ class WebSearchProvider:
             stats.resolved += len(resolved)
             stats.known += known
             stats.fetched += len(fetched)
-            stats.scraped += len(new_pages)
+            stats.scraped += len(new_posting_pages)
             stats.extracted += len(extracted)
             stats.listings += len(boards)
             stats.listed += len(listed)
-            stats.dropped += len(urls) - len(resolved) - len(pages) - len(boards)
+            stats.dropped += len(urls) - len(resolved) - len(posting_pages) - len(boards)
             stats.cap_rejected = stats.cap_rejected or cap_rejected
             # Judged on what the results are, not on what's new: pages and boards an earlier
             # query or run turned into jobs, or that a full cap turned away, are on supported sites.
@@ -459,8 +470,10 @@ class WebSearchProvider:
                 bool(resolved)
                 or cap_rejected
                 or known > 0
-                or scrape_out_of_credits
-                or any(page.key in productive_pages for page in pages)
+                # Posting pages that scraping couldn't turn into jobs (off, or out of credits) are
+                # on a known site kind, just not one we could read.
+                or (bool(posting_pages) and (scraping_blocked or scrape_out_of_credits))
+                or any(page.key in productive_pages for page in posting_pages)
                 or any(board in productive_boards for board in boards)
             )
 
@@ -487,8 +500,9 @@ class WebSearchProvider:
                     search_pages = backend.search(client, api_key, query, settings.recency, settings.per_query)
                     try:
                         async for urls in search_pages:
+                            # Only requests that came back with a page count; a 429, 5xx or timeout doesn't.
                             stats.searches += 1
-                            await handle_page(urls, stats)
+                            await handle_result_page(urls, stats)
                             # The next page is only worth a search while some run cap has room.
                             if caps_reached():
                                 break
@@ -527,11 +541,13 @@ class WebSearchProvider:
                             )
 
                     if out_of_credits is not None:
+                        # A query whose first page was refused never got a search, so it counts as skipped too.
+                        unsearched = remaining - 1 if stats.searches else remaining
                         logger.warning(
                             "Web Search: %s out of searches or credits (%s); skipping %d remaining queries",
                             backend.display_name,
                             out_of_credits,
-                            remaining - 1,
+                            unsearched,
                         )
                         break
 

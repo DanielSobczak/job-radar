@@ -12,6 +12,7 @@ from src.providers import PROVIDER_REGISTRY, ProviderContext, local_ats
 from src.providers.web_search import WebSearchProvider
 from src.main import build_parser
 
+SERPAPI_TEST_KEY = "serp-test-key"
 SERPAPI_SEARCH_URL = "https://serpapi.com/search"
 SERPAPI_NO_RESULTS = "Google hasn't returned any results for this query."
 SERPAPI_OUT_OF_SEARCHES = "Your account has run out of searches."
@@ -149,8 +150,7 @@ def fake_web(monkeypatch):
         return real_client(*args, **kwargs)
 
     monkeypatch.setattr(httpx, "AsyncClient", client_factory)
-    monkeypatch.delenv("WEB_SEARCH_BACKEND", raising=False)
-    monkeypatch.setenv("SERPAPI_API_KEY", "serp-test-key")
+    monkeypatch.setenv("SERPAPI_API_KEY", SERPAPI_TEST_KEY)
     monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-test")
     for platform in local_ats.FETCHERS:
         monkeypatch.setitem(local_ats.FETCHERS, platform, _fake_board_fetcher(web, platform))
@@ -324,7 +324,7 @@ def test_serpapi_request_is_a_google_search_with_key_query_and_recency(fake_web)
 
     request = fake_web.search_bodies[0]["params"]
     assert request == {
-        "api_key": "serp-test-key",
+        "api_key": SERPAPI_TEST_KEY,
         "engine": "google",
         "q": "site:jobs.lever.co python",
         "tbs": "qdr:m",
@@ -1173,7 +1173,7 @@ def test_serpapi_429_on_page_two_keeps_page_one_and_stops_remaining_queries(fake
     assert "Web Search (SerpApi): fetched 10 jobs from 2 queries, 1 searches" in caplog.text
 
 
-def test_serpapi_429_logs_the_vendors_own_text_for_a_rate_limit(fake_web, caplog):
+def test_serpapi_429_logs_the_search_backends_own_text_for_a_rate_limit(fake_web, caplog):
     fake_web.search_status = {"a": 429}
     fake_web.search_errors = {"a": "Too many requests this hour."}
 
@@ -1215,9 +1215,6 @@ def test_serpapi_200_with_another_error_text_skips_the_query(fake_web, caplog, m
     assert "Something odd happened." in caplog.text
 
 
-KEY = "serp-test-key"
-
-
 def _all_logged(caplog) -> str:
     return "\n".join(f"{r.name} {r.getMessage()} {r.exc_text or ''}" for r in caplog.records)
 
@@ -1242,6 +1239,54 @@ def test_serpapi_key_never_reaches_the_log(fake_web, monkeypatch, caplog, failur
     with caplog.at_level(logging.DEBUG):
         _run(_ctx(queries=["q"]))
 
-    assert KEY not in _all_logged(caplog)
+    assert SERPAPI_TEST_KEY not in _all_logged(caplog)
     if failure == "ok":
         assert any("HTTP Request" in r.getMessage() for r in caplog.records) or httpx_level == logging.WARNING
+
+
+@pytest.mark.parametrize(
+    "status_at, searched_pages, expected",
+    [({("a", 0): 429}, [0], 3), ({("a", 10): 429}, [0, 10], 2)],
+    ids=["first-page", "later-page"],
+)
+def test_out_of_searches_counts_the_queries_that_never_got_a_search(
+    fake_web, caplog, status_at, searched_pages, expected
+):
+    fake_web.search_results = {"a": [_gh(i) for i in range(1, 21)]}
+    fake_web.search_status_at = status_at
+    fake_web.ats = _gh_ats(*range(1, 21))
+
+    with caplog.at_level(logging.WARNING):
+        _run(_ctx(queries=["a", "b", "c"], max_results_per_query=20, max_results_per_run=100))
+
+    assert _starts(fake_web, "a") == searched_pages
+    assert f"skipping {expected} remaining queries" in caplog.text
+
+
+def test_posting_page_links_with_no_firecrawl_key_are_not_flagged_as_an_unsupported_site(fake_web, monkeypatch, caplog):
+    monkeypatch.delenv("FIRECRAWL_API_KEY")
+    fake_web.search_results = {"q": [_linkedin(1), _linkedin(2)]}
+
+    with caplog.at_level(logging.INFO):
+        assert _run(_ctx(queries=["q"])) == []
+
+    assert "unsupported site" not in caplog.text
+
+
+def test_posting_page_links_after_a_scrape_402_are_not_flagged_as_an_unsupported_site(fake_web, caplog):
+    fake_web.search_results = {"first": [_linkedin(1)], "second": [_linkedin(2)]}
+    fake_web.scrape_status = {_linkedin(1): 402}
+
+    with caplog.at_level(logging.INFO):
+        assert _run(_ctx(queries=["first", "second"])) == []
+
+    assert "unsupported site" not in caplog.text
+    assert _linkedin(2) not in fake_web.scraped_urls
+
+
+def test_scraping_unavailable_reason_follows_the_firecrawl_key_whichever_backend_is_active(monkeypatch):
+    provider = WebSearchProvider()
+    monkeypatch.delenv("FIRECRAWL_API_KEY", raising=False)
+    assert provider.scraping_unavailable_reason() == "Set FIRECRAWL_API_KEY"
+    monkeypatch.setenv("FIRECRAWL_API_KEY", "fc")
+    assert provider.scraping_unavailable_reason() is None

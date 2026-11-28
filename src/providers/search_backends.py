@@ -1,6 +1,7 @@
 """Search Backends: the services that run a Profile's Search Queries and return result links.
 
-One thin in-repo adapter per vendor (see docs/adr/0001-in-repo-llm-adapter.md): plain httpx, no SDK.
+One thin in-repo adapter per Search Backend, following the same approach as ADR-0001 (the in-repo
+adapter for LLM Providers): plain httpx, no SDK.
 A Search Backend hands back a Search Query's links one page at a time, so the caller can handle a
 page before paying for the next one.
 
@@ -15,7 +16,7 @@ import logging
 import os
 import re
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 
@@ -29,13 +30,13 @@ SERPAPI_REQUEST_TIMEOUT = 60
 
 FIRECRAWL_SEARCH_URL = "https://api.firecrawl.dev/v2/search"
 FIRECRAWL_REQUEST_TIMEOUT = 30
-FIRECRAWL_OUT_OF_CREDITS_STATUS = 402
+FIRECRAWL_OUT_OF_CREDITS_STATUS = 402  # shared with web_search.py's scrape calls
 
 SERPAPI_OUT_OF_SEARCHES_STATUS = 429
 
 
 class SearchOutOfCredits(Exception):
-    """The vendor refused because its searches or credits are used up (or throttled)."""
+    """The Search Backend refused a search because its searches or credits are used up (or throttled)."""
 
 
 class SearchError(Exception):
@@ -64,6 +65,18 @@ def _json(response: httpx.Response) -> Any:
         return response.json()
     except ValueError:
         raise SearchError("response was not valid JSON") from None
+
+
+class SearchBackend(Protocol):
+    """What the Web Search provider needs from a Search Backend."""
+
+    name: str
+    display_name: str
+    key_env: str
+
+    def search(
+        self, client: httpx.AsyncClient, api_key: str, query: str, recency: str, limit: int
+    ) -> AsyncIterator[list[str]]: ...
 
 
 class SerpApiBackend:
@@ -157,11 +170,11 @@ def _result_urls(payload: Any) -> list[str]:
     return [str(item["url"]) for item in items if isinstance(item, dict) and item.get("url")]
 
 
-BACKENDS = {backend.name: backend for backend in (SerpApiBackend(), FirecrawlBackend())}
+BACKENDS: dict[str, SearchBackend] = {backend.name: backend for backend in (SerpApiBackend(), FirecrawlBackend())}
 DEFAULT_BACKEND = "serpapi"
 
 
-def active_backend() -> tuple[SerpApiBackend | FirecrawlBackend | None, str | None]:
+def active_backend() -> tuple[SearchBackend | None, str | None]:
     """The Search Backend chosen by WEB_SEARCH_BACKEND, or None with the reason it can't be used."""
     raw = os.getenv("WEB_SEARCH_BACKEND", "")
     name = raw.strip().lower() or DEFAULT_BACKEND
@@ -169,6 +182,11 @@ def active_backend() -> tuple[SerpApiBackend | FirecrawlBackend | None, str | No
     if backend is None:
         return None, f"Unsupported WEB_SEARCH_BACKEND '{raw.strip()}' ({', '.join(BACKENDS)})"
     return backend, None
+
+
+def selected_backend() -> SearchBackend | None:
+    """The Search Backend chosen by WEB_SEARCH_BACKEND, or None when the value is unsupported."""
+    return active_backend()[0]
 
 
 class _RedactApiKey(logging.Filter):
