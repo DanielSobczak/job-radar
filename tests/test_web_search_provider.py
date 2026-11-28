@@ -67,6 +67,7 @@ class FakeWeb:
         self.search_bodies: list[dict] = []
         self.search_headers: list[httpx.Headers] = []
         self.search_urls: list[str] = []
+        self.event_log: list[tuple[str, object]] = []
         self.scrape_bodies: list[dict] = []
         self.ats_requests: list[str] = []
 
@@ -78,6 +79,7 @@ class FakeWeb:
         params = dict(request.url.params)
         query, start = params["q"], int(params.get("start", 0))
         self.search_urls.append(str(request.url))
+        self.event_log.append(("search", start))
         self.search_headers.append(request.headers)
         self.search_bodies.append({"query": query, "start": start, "tbs": params.get("tbs"), "params": params})
         status = self.search_status_at.get((query, start)) or self.search_status.get(query)
@@ -127,9 +129,10 @@ class FakeWeb:
             return httpx.Response(200, json={"success": True, "data": {"rawHtml": html or "", "metadata": metadata}})
 
         self.ats_requests.append(url.split("?")[0])
+        self.event_log.append(("ats", url))
         if url in self.html:
             return httpx.Response(200, text=self.html[url], headers={"content-type": "text/html"})
-        for prefix, payload in self.ats.items():
+        for prefix, payload in sorted(self.ats.items(), key=lambda item: -len(item[0])):
             if url.startswith(prefix):
                 return httpx.Response(200, json=payload)
         return httpx.Response(404, json={})
@@ -1038,3 +1041,207 @@ def test_salary_given_as_numeric_strings_is_kept(fake_web):
     job = _run(_ctx(queries=["q"]))[0]
 
     assert (job.salary_min, job.salary_max, job.salary_currency) == (70000, 90000, "EUR")
+
+
+# --- SerpApi paging, credits and key safety ---------------------------------------------------
+
+
+def _gh(job_id: int) -> str:
+    return f"https://boards.greenhouse.io/acme/jobs/{job_id}"
+
+
+def _gh_ats(*ids: int) -> dict:
+    return {f"https://boards-api.greenhouse.io/v1/boards/acme/jobs/{i}": _greenhouse_payload(str(i)) for i in ids}
+
+
+def _starts(fake_web, query: str) -> list[int]:
+    return [b["start"] for b in fake_web.search_bodies if b["query"] == query]
+
+
+def test_pages_in_steps_of_ten_up_to_the_limit_and_trims_the_last_page(fake_web, caplog):
+    fake_web.search_results = {"q": [_gh(i) for i in range(1, 31)]}
+    fake_web.ats = _gh_ats(*range(1, 31))
+
+    with caplog.at_level(logging.INFO):
+        jobs = _run(_ctx(queries=["q"], max_results_per_query=25, max_results_per_run=100))
+
+    assert _starts(fake_web, "q") == [0, 10, 20]
+    assert sorted(int(j.job_id) for j in jobs) == list(range(1, 26))
+    assert "results=25" in caplog.text and "searches=3" in caplog.text
+    assert "Web Search (SerpApi): fetched 25 jobs from 1 queries, 3 searches" in caplog.text
+
+
+def test_limit_of_twenty_means_two_searches_even_when_more_results_exist(fake_web):
+    fake_web.search_results = {"q": [_gh(i) for i in range(1, 31)]}
+    fake_web.ats = _gh_ats(*range(1, 31))
+
+    jobs = _run(_ctx(queries=["q"], max_results_per_query=20, max_results_per_run=100))
+
+    assert _starts(fake_web, "q") == [0, 10]
+    assert len(jobs) == 20
+
+
+def test_a_short_page_stops_paging(fake_web, caplog):
+    fake_web.search_results = {"q": [_gh(i) for i in range(1, 6)]}
+    fake_web.ats = _gh_ats(*range(1, 6))
+
+    with caplog.at_level(logging.INFO):
+        jobs = _run(_ctx(queries=["q"], max_results_per_query=50))
+
+    assert _starts(fake_web, "q") == [0]
+    assert len(jobs) == 5
+    assert "searches=1" in caplog.text
+
+
+def test_a_no_results_answer_is_an_empty_page_not_a_failure(fake_web, caplog):
+    fake_web.search_results = {"empty": [], "q": [_gh(1)]}
+    fake_web.ats = _gh_ats(1)
+
+    with caplog.at_level(logging.INFO):
+        jobs = _run(_ctx(queries=["empty", "q"], max_results_per_query=50))
+
+    assert [j.job_id for j in jobs] == ["1"]
+    assert _starts(fake_web, "empty") == [0]
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+    assert "query 'empty' results=0" in caplog.text
+
+
+def test_full_run_caps_stop_paging(fake_web):
+    fake_web.search_results = {"q": [_gh(i) for i in range(1, 31)], "later": [_gh(99)]}
+    fake_web.ats = _gh_ats(*range(1, 31), 99)
+
+    jobs = _run(
+        _ctx(
+            queries=["q", "later"],
+            max_results_per_query=30,
+            max_results_per_run=10,
+            max_scrapes_per_run=0,
+            max_listings_per_run=0,
+        )
+    )
+
+    assert len(jobs) == 10
+    assert _starts(fake_web, "q") == [0]
+    assert _starts(fake_web, "later") == []
+
+
+def test_paging_goes_on_while_another_cap_has_room(fake_web):
+    fake_web.search_results = {"q": [_gh(i) for i in range(1, 11)] + [_linkedin(i) for i in range(1, 6)]}
+    fake_web.ats = _gh_ats(*range(1, 11))
+    fake_web.pages = {_linkedin(i): _posting_page() for i in range(1, 6)}
+
+    jobs = _run(_ctx(queries=["q"], max_results_per_query=20, max_results_per_run=10))
+
+    assert _starts(fake_web, "q") == [0, 10]
+    assert len(jobs) == 15
+
+
+def test_a_page_of_known_postings_keeps_paging(fake_web):
+    fake_web.search_results = {"q": [_gh(i) for i in range(1, 21)]}
+    fake_web.ats = _gh_ats(*range(1, 21))
+    known = [("greenhouse", "acme", str(i)) for i in range(1, 11)]
+
+    jobs = _run(_ctx(queries=["q"], max_results_per_query=20, max_results_per_run=100, known=known))
+
+    assert _starts(fake_web, "q") == [0, 10]
+    assert sorted(int(j.job_id) for j in jobs) == list(range(11, 21))
+
+
+def test_each_page_is_handled_before_the_next_is_requested(fake_web):
+    fake_web.search_results = {"q": [_gh(i) for i in range(1, 21)]}
+    fake_web.ats = _gh_ats(*range(1, 21))
+
+    _run(_ctx(queries=["q"], max_results_per_query=20, max_results_per_run=100))
+
+    kinds = [kind for kind, _ in fake_web.event_log]
+    assert kinds == ["search"] + ["ats"] * 10 + ["search"] + ["ats"] * 10
+    assert [value for kind, value in fake_web.event_log if kind == "search"] == [0, 10]
+
+
+def test_serpapi_429_on_page_two_keeps_page_one_and_stops_remaining_queries(fake_web, caplog):
+    fake_web.search_results = {"a": [_gh(i) for i in range(1, 21)], "b": [_gh(50)]}
+    fake_web.search_status_at = {("a", 10): 429}
+    fake_web.ats = _gh_ats(*range(1, 21), 50)
+
+    with caplog.at_level(logging.INFO):
+        jobs = _run(_ctx(queries=["a", "b"], max_results_per_query=20, max_results_per_run=100))
+
+    assert sorted(int(j.job_id) for j in jobs) == list(range(1, 11))
+    assert _starts(fake_web, "a") == [0, 10] and _starts(fake_web, "b") == []
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert any(SERPAPI_OUT_OF_SEARCHES in w and "SerpApi" in w for w in warnings)
+    assert "Web Search (SerpApi): fetched 10 jobs from 2 queries, 1 searches" in caplog.text
+
+
+def test_serpapi_429_logs_the_vendors_own_text_for_a_rate_limit(fake_web, caplog):
+    fake_web.search_status = {"a": 429}
+    fake_web.search_errors = {"a": "Too many requests this hour."}
+
+    with caplog.at_level(logging.WARNING):
+        assert _run(_ctx(queries=["a", "b"])) == []
+
+    assert "Too many requests this hour." in caplog.text
+    assert [b["query"] for b in fake_web.search_bodies] == ["a"]
+
+
+def test_serpapi_http_error_on_one_query_skips_only_that_query(fake_web, caplog):
+    fake_web.search_status = {"bad": 503}
+    fake_web.search_results = {"good": [_gh(1)]}
+    fake_web.ats = _gh_ats(1)
+
+    with caplog.at_level(logging.WARNING):
+        jobs = _run(_ctx(queries=["bad", "good"]))
+
+    assert [j.job_id for j in jobs] == ["1"]
+    assert "query 'bad' failed" in caplog.text and "503" in caplog.text
+
+
+def test_serpapi_200_with_another_error_text_skips_the_query(fake_web, caplog, monkeypatch):
+    fake_web.search_results = {"good": [_gh(1)]}
+    fake_web.ats = _gh_ats(1)
+    original = fake_web._serpapi
+
+    def with_error(request):
+        if request.url.params["q"] == "odd":
+            return httpx.Response(200, json={"error": "Something odd happened."})
+        return original(request)
+
+    monkeypatch.setattr(fake_web, "_serpapi", with_error)
+
+    with caplog.at_level(logging.WARNING):
+        jobs = _run(_ctx(queries=["odd", "good"]))
+
+    assert [j.job_id for j in jobs] == ["1"]
+    assert "Something odd happened." in caplog.text
+
+
+KEY = "serp-test-key"
+
+
+def _all_logged(caplog) -> str:
+    return "\n".join(f"{r.name} {r.getMessage()} {r.exc_text or ''}" for r in caplog.records)
+
+
+@pytest.mark.parametrize("httpx_level", [logging.DEBUG, logging.INFO, logging.WARNING])
+@pytest.mark.parametrize("failure", ["ok", "http-500", "429", "timeout"])
+def test_serpapi_key_never_reaches_the_log(fake_web, monkeypatch, caplog, failure, httpx_level):
+    fake_web.search_results = {"q": [_gh(1)]}
+    fake_web.ats = _gh_ats(1)
+    if failure == "http-500":
+        fake_web.search_status = {"q": 500}
+    elif failure == "429":
+        fake_web.search_status = {"q": 429}
+    elif failure == "timeout":
+
+        def boom(request):
+            raise httpx.ReadTimeout("timed out", request=request)
+
+        monkeypatch.setattr(fake_web, "_serpapi", boom)
+    monkeypatch.setattr(logging.getLogger("httpx"), "level", httpx_level)
+
+    with caplog.at_level(logging.DEBUG):
+        _run(_ctx(queries=["q"]))
+
+    assert KEY not in _all_logged(caplog)
+    if failure == "ok":
+        assert any("HTTP Request" in r.getMessage() for r in caplog.records) or httpx_level == logging.WARNING
