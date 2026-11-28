@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import json
 
 from src.models import ScoringProvenance
-from src.providers.web_search import FIRECRAWL_MAX_LIMIT
+from src.providers.web_search import MAX_RESULTS_PER_QUERY
 from src.score_normalization import normalize_persisted_priority
 
 
@@ -496,7 +496,7 @@ class WebSearchSettings(BaseModel):
     """The editable `providers.web_search` block of a profile's search_config.yaml."""
     enabled: bool = False
     recency: Literal["day", "week", "month"] = "week"
-    max_results_per_query: int = Field(10, ge=1, le=FIRECRAWL_MAX_LIMIT)
+    max_results_per_query: int = Field(10, ge=1, le=MAX_RESULTS_PER_QUERY)
     max_results_per_run: int = Field(50, ge=1)
     max_scrapes_per_run: int = Field(10, ge=0)
     max_listings_per_run: int = Field(5, ge=0)
