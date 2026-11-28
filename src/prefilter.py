@@ -8,19 +8,43 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Collection, Optional
 
 from src.models import CandidateJob, RawJob
 
 logger = logging.getLogger(__name__)
 
 
+IGNORED_COMPANY_REASON = "Ignored Company"
+
+
+def ignored_company_names(keywords_config: dict[str, Any]) -> frozenset[str]:
+    """Casefolded, trimmed `company_exclusions` entries; blank or non-string ones are skipped."""
+    entries = keywords_config.get("company_exclusions") or []
+    if isinstance(entries, str):
+        entries = [entries]
+    return frozenset(e.strip().casefold() for e in entries if isinstance(e, str) and e.strip())
+
+
+def is_ignored_company(company_name: str, company_slug: str, ignored: frozenset[str]) -> bool:
+    """True when the company name or slug equals an ignored entry, ignoring case (never regex)."""
+    return bool(ignored) and (
+        (company_name or "").strip().casefold() in ignored
+        or (company_slug or "").strip().casefold() in ignored
+    )
+
+
 def prefilter(
     jobs: list[CandidateJob],
     keywords_config: dict[str, Any],
     progress_callback: Optional[Callable[[int, int], None]] = None,
+    protected_ids: Collection[int] = (),
 ) -> tuple[list[CandidateJob], list[tuple[CandidateJob, str]]]:
-    """Apply keyword/regex filters and return (survivors, rejected_with_reasons)."""
+    """Apply keyword/regex filters and return (survivors, rejected_with_reasons).
+
+    Jobs whose ``db_id`` is in ``protected_ids`` (tracked postings, manual imports)
+    skip the Ignored Company check only; every other check still applies.
+    """
     title_config = keywords_config.get("title_patterns", {})
     if isinstance(title_config, list):
         high_conf_patterns = _compile_patterns(title_config)
@@ -29,6 +53,7 @@ def prefilter(
         high_conf_patterns = _compile_patterns(title_config.get("high_confidence", []))
         broad_patterns = _compile_patterns(title_config.get("broad", []))
 
+    ignored_companies = ignored_company_names(keywords_config)
     exclusion_patterns = _compile_patterns(keywords_config.get("exclusions", []))
     location_patterns = _compile_patterns(keywords_config.get("location_patterns", []))
     location_exclusions = _compile_patterns(keywords_config.get("location_exclusions", []))
@@ -46,6 +71,13 @@ def prefilter(
     rejected: list[tuple[CandidateJob, str]] = []
 
     for i, job in enumerate(jobs):
+        # 0. Ignored Companies come first, before any other check
+        if getattr(job, "db_id", None) not in protected_ids and is_ignored_company(
+            job.company_name, job.company_slug, ignored_companies
+        ):
+            rejected.append((job, IGNORED_COMPANY_REASON))
+            continue
+
         # 1. Title match check (must match at least one tier)
         is_high_conf = _any_match(high_conf_patterns, job.title)
         is_broad = _any_match(broad_patterns, job.title)

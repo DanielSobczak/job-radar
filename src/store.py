@@ -14,8 +14,10 @@ import threading
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta
-from typing import Callable, Generator, Literal
+from typing import Callable, Generator, Iterable, Literal
 
+from src.duplicates import DUPLICATE_REASON, location_label
+from src.prefilter import IGNORED_COMPANY_REASON, is_ignored_company
 from src.models import CandidateJob, RawJob, ScoredJob, ScoringProvenance
 from src.salary import parse_salary_string
 from src.score_normalization import normalize_persisted_priority
@@ -278,6 +280,7 @@ class Store:
                 ("next_step_date", "TEXT"),
                 ("source", "TEXT DEFAULT 'pipeline'"),
                 ("collection_provider", "TEXT"),
+                ("duplicate_of", "INTEGER"),
             ]:
                 if col in existing_columns:
                     continue
@@ -514,6 +517,14 @@ class Store:
                    )"""
             )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_application_status ON jobs(application_status)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_duplicate_of ON jobs(duplicate_of)")
+            # Small partial indexes serve the saved Duplicate Posting group load.
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_jobs_scored_at ON jobs(scored_at) WHERE scored_at IS NOT NULL"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_jobs_non_pipeline_source ON jobs(source) WHERE source != 'pipeline'"
+            )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_app_events_job_time ON application_events(job_id, occurred_at, sort_order, id)"
             )
@@ -1722,6 +1733,108 @@ class Store:
             logger.info("Bulk updated %d dismissal reasons", count)
         return count
 
+    # A tracked posting (application status or timeline events) or a manual import.
+    _PROTECTED_SQL = (
+        "(application_status IS NOT NULL OR COALESCE(source, 'pipeline') != 'pipeline' "
+        "OR EXISTS (SELECT 1 FROM application_events ev WHERE ev.job_id = jobs.id))"
+    )
+
+    def get_duplicate_member_info(self, db_ids: list[int]) -> dict[int, dict]:
+        """Fit score and protection (tracked or manual) for postings taking part in grouping."""
+        info: dict[int, dict] = {}
+        with self._connect() as conn:
+            for start in range(0, len(db_ids), 900):
+                chunk = db_ids[start:start + 900]
+                placeholders = ",".join("?" for _ in chunk)
+                rows = conn.execute(
+                    f"""SELECT id, fit_score, {self._PROTECTED_SQL} AS protected
+                        FROM jobs WHERE id IN ({placeholders})""",
+                    chunk,
+                ).fetchall()
+                for row in rows:
+                    info[row["id"]] = {
+                        "fit_score": row["fit_score"],
+                        "protected": bool(row["protected"]),
+                    }
+        return info
+
+    def get_protected_ids(self, db_ids: Iterable[int]) -> set[int]:
+        """Ids among ``db_ids`` that are tracked postings or manual imports."""
+        ids = list(db_ids)
+        protected: set[int] = set()
+        with self._connect() as conn:
+            for start in range(0, len(ids), 900):
+                chunk = ids[start:start + 900]
+                placeholders = ",".join("?" for _ in chunk)
+                rows = conn.execute(
+                    f"SELECT id FROM jobs WHERE id IN ({placeholders}) AND {self._PROTECTED_SQL}",
+                    chunk,
+                ).fetchall()
+                protected.update(row["id"] for row in rows)
+        return protected
+
+    def get_saved_group_members(self, companies: Iterable[tuple[str, str]]) -> list[dict]:
+        """Saved postings that can take part in Duplicate Posting grouping.
+
+        These are postings scored before (in any status) plus tracked postings and manual
+        imports. Existing Duplicate Postings and postings dismissed by pre-filter without ever
+        being scored are left out. Only the given companies are loaded, plus any company with
+        two or more such postings, so a Run with nothing new can still collapse saved Duplicate Postings.
+        """
+        # Candidate ids come from indexed lookups (scored, tracked, manual, with events);
+        # the unary + keeps SQLite from walking the duplicate_of index, which matches nearly
+        # every row. Company selection happens in Python on the few thousand eligible rows.
+        wanted = set(companies)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""SELECT id, ats_platform, company_slug, title, location, description,
+                           first_seen_at, fit_score, status,
+                           {self._PROTECTED_SQL} AS protected
+                    FROM jobs
+                    WHERE id IN (
+                              SELECT id FROM jobs WHERE scored_at IS NOT NULL
+                              UNION SELECT id FROM jobs WHERE application_status IS NOT NULL
+                              UNION SELECT id FROM jobs WHERE source != 'pipeline'
+                              UNION SELECT job_id FROM application_events
+                          )
+                      AND +duplicate_of IS NULL
+                      AND COALESCE(dismissal_reason, '') NOT IN (?, ?)""",
+                (DUPLICATE_REASON, IGNORED_COMPANY_REASON),
+            ).fetchall()
+        eligible = [dict(row) for row in rows]
+        per_company: dict[tuple[str, str], int] = {}
+        for row in eligible:
+            key = (row["ats_platform"], row["company_slug"])
+            per_company[key] = per_company.get(key, 0) + 1
+        wanted.update(key for key, count in per_company.items() if count > 1)
+        return [row for row in eligible if (row["ats_platform"], row["company_slug"]) in wanted]
+
+    def mark_duplicate_postings(self, primary_id: int, duplicate_ids: list[int]) -> int:
+        """Dismiss untracked pipeline postings as Duplicate Postings of a Primary, in one transaction."""
+        if not duplicate_ids:
+            return 0
+        total = 0
+        with self._connect() as conn:
+            for start in range(0, len(duplicate_ids), 900):
+                chunk = duplicate_ids[start:start + 900]
+                placeholders = ",".join("?" for _ in chunk)
+                cursor = conn.execute(
+                    f"""UPDATE jobs
+                        SET status = 'dismissed',
+                            dismissal_reason = ?,
+                            duplicate_of = ?
+                        WHERE id IN ({placeholders})
+                          AND id != ?
+                          AND status IN ('new', 'scored')
+                          AND NOT {self._PROTECTED_SQL}""",
+                    [DUPLICATE_REASON, primary_id, *chunk, primary_id],
+                )
+                total += cursor.rowcount
+        if total:
+            self.set_metadata("last_job_status_change_at", datetime.utcnow().isoformat())
+            logger.info("Marked %d Duplicate Postings of job %d", total, primary_id)
+        return total
+
     def archive_stale_jobs(
         self,
         stale_days: int = 14,
@@ -1790,7 +1903,7 @@ class Store:
                 "SELECT COUNT(*) FROM jobs WHERE first_seen_at >= ? AND status NOT IN ('dismissed', 'archived')", (week_ago,)
             ).fetchone()[0]
             high_priority_today_rows = conn.execute(
-                "SELECT fit_score, score_breakdown FROM jobs WHERE first_seen_at >= ? AND score_breakdown IS NOT NULL AND status != 'archived'",
+                "SELECT fit_score, score_breakdown FROM jobs WHERE first_seen_at >= ? AND score_breakdown IS NOT NULL AND status != 'archived' AND duplicate_of IS NULL",
                 (today,),
             ).fetchall()
             scored = conn.execute(
@@ -1820,7 +1933,7 @@ class Store:
                 ("below-50", 0, 49),
             ]:
                 count = conn.execute(
-                    "SELECT COUNT(*) FROM jobs WHERE fit_score BETWEEN ? AND ?",
+                    "SELECT COUNT(*) FROM jobs WHERE fit_score BETWEEN ? AND ? AND duplicate_of IS NULL",
                     (low, high),
                 ).fetchone()[0]
                 distribution[label] = count
@@ -1828,7 +1941,7 @@ class Store:
             # Apply priority counts using normalized persisted score data
             priority_counts = {"high": 0, "medium": 0, "low": 0, "skip": 0}
             rows = conn.execute(
-                "SELECT fit_score, score_breakdown FROM jobs WHERE score_breakdown IS NOT NULL"
+                "SELECT fit_score, score_breakdown FROM jobs WHERE score_breakdown IS NOT NULL AND duplicate_of IS NULL"
             ).fetchall()
             for row in rows:
                 breakdown, apply_priority, skip_reason, _ = self._parse_score_breakdown_payload(row["score_breakdown"])
@@ -1868,6 +1981,44 @@ class Store:
             "score_distribution": distribution,
             "apply_priority_counts": priority_counts,
         }
+
+    def apply_ignored_companies(self, ignored: frozenset[str]) -> dict[str, int]:
+        """Dismiss untracked pipeline postings of Ignored Companies and restore the rest.
+
+        `ignored` holds casefolded company names or slugs. Postings that are new or scored
+        are dismissed with reason "Ignored Company". Postings dismissed with that reason whose
+        company is no longer listed go back to scored if they were scored, otherwise to new.
+        Tracked postings and manual imports are never touched.
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""SELECT id, company_name, company_slug, status, dismissal_reason,
+                           scored_at IS NOT NULL AS was_scored
+                    FROM jobs
+                    WHERE NOT {self._PROTECTED_SQL}
+                      AND (status IN ('new', 'scored') OR dismissal_reason = ?)""",
+                (IGNORED_COMPANY_REASON,),
+            ).fetchall()
+            to_dismiss, to_scored, to_new = [], [], []
+            for row in rows:
+                listed = is_ignored_company(row["company_name"], row["company_slug"], ignored)
+                if listed and row["status"] in ("new", "scored"):
+                    to_dismiss.append(row["id"])
+                elif not listed and row["status"] == "dismissed" and row["dismissal_reason"] == IGNORED_COMPANY_REASON:
+                    (to_scored if row["was_scored"] else to_new).append(row["id"])
+            for ids, sql, set_params in (
+                (to_dismiss, "SET status = 'dismissed', dismissal_reason = ?", [IGNORED_COMPANY_REASON]),
+                (to_scored, "SET status = 'scored', dismissal_reason = NULL", []),
+                (to_new, "SET status = 'new', dismissal_reason = NULL", []),
+            ):
+                for start in range(0, len(ids), 900):
+                    chunk = ids[start:start + 900]
+                    placeholders = ",".join("?" for _ in chunk)
+                    conn.execute(f"UPDATE jobs {sql} WHERE id IN ({placeholders})", [*set_params, *chunk])
+        changed = len(to_dismiss) + len(to_scored) + len(to_new)
+        if changed:
+            self.set_metadata("last_job_status_change_at", datetime.utcnow().isoformat())
+        return {"dismissed": len(to_dismiss), "restored": len(to_scored) + len(to_new)}
 
     def get_dismissal_stats(self) -> dict:
         """Get breakdown of dismissal reasons for the audit report."""
@@ -1943,6 +2094,8 @@ class Store:
             " ORDER BY ev.scheduled_for ASC, ev.sort_order ASC, ev.id ASC "
             " LIMIT 1) AS next_stage_note, "
             "salary, salary_min, salary_max, salary_currency, is_sparse, "
+            "duplicate_of, "
+            "(SELECT COUNT(*) FROM jobs dup WHERE dup.duplicate_of = jobs.id) AS duplicate_count, "
             f"{JOB_IS_FRESH_SQL}"
         )
         
@@ -2617,18 +2770,38 @@ class Store:
                              AND ev.lifecycle_state = 'scheduled'
                            ORDER BY ev.scheduled_for ASC, ev.sort_order ASC, ev.id ASC
                            LIMIT 1) AS next_stage_note,
+                          (SELECT COUNT(*) FROM jobs dup WHERE dup.duplicate_of = jobs.id)
+                              AS duplicate_count,
                           {JOB_IS_FRESH_SQL}
                    FROM jobs
                    WHERE id = ?""",
                 (db_id,),
             ).fetchone()
-        if row is None:
-            return None
-        return dict(row)
+            if row is None:
+                return None
+            detail = dict(row)
+            duplicates = conn.execute(
+                "SELECT id, title, location, url FROM jobs WHERE duplicate_of = ?",
+                (db_id,),
+            ).fetchall()
+        detail["duplicates"] = sorted(
+            (
+                {
+                    "id": duplicate["id"],
+                    "title": duplicate["title"],
+                    "location": location_label(duplicate["title"], duplicate["location"]),
+                    "url": duplicate["url"],
+                }
+                for duplicate in duplicates
+            ),
+            key=lambda entry: (entry["location"].casefold(), entry["id"]),
+        )
+        return detail
 
     def delete_job(self, db_id: int) -> bool:
         """Hard-delete a job row and any dependent tracker events."""
         with self._connect() as conn:
+            conn.execute("UPDATE jobs SET duplicate_of = NULL WHERE duplicate_of = ?", (db_id,))
             cursor = conn.execute("DELETE FROM jobs WHERE id = ?", (db_id,))
         if cursor.rowcount > 0:
             self.set_metadata("last_job_status_change_at", datetime.utcnow().isoformat())
@@ -2670,6 +2843,7 @@ class Store:
                         COUNT(*) as scored
                     FROM jobs
                     WHERE scored_at IS NOT NULL
+                      AND duplicate_of IS NULL
                       AND date(scored_at) >= date('now', ?)
                     GROUP BY date(scored_at)
                 ),
@@ -2694,7 +2868,7 @@ class Store:
 
             # Skill frequency from key_matches in score_breakdown
             breakdown_rows = conn.execute(
-                "SELECT score_breakdown FROM jobs WHERE score_breakdown IS NOT NULL AND fit_score IS NOT NULL"
+                "SELECT score_breakdown FROM jobs WHERE score_breakdown IS NOT NULL AND fit_score IS NOT NULL AND duplicate_of IS NULL"
             ).fetchall()
 
             funnel_rows = conn.execute("""
@@ -2703,7 +2877,8 @@ class Store:
                     application_status,
                     fit_score,
                     score_breakdown,
-                    match_tier
+                    match_tier,
+                    duplicate_of
                 FROM jobs
                 WHERE date(first_seen_at) >= date('now', ?)
             """, (f"-{days} days",)).fetchall()
@@ -2728,6 +2903,7 @@ class Store:
                 SELECT date(scored_at) as day, AVG(fit_score) as avg_score
                 FROM jobs
                 WHERE scored_at IS NOT NULL AND fit_score IS NOT NULL
+                  AND duplicate_of IS NULL
                   AND date(scored_at) >= date('now', ?)
                 GROUP BY date(scored_at)
                 ORDER BY day ASC
@@ -2755,7 +2931,7 @@ class Store:
                 funnel_counts["passed_prefilter"] += 1
             if row["application_status"] is not None:
                 funnel_counts["applied"] += 1
-            if row["score_breakdown"]:
+            if row["score_breakdown"] and row["duplicate_of"] is None:
                 breakdown, apply_priority, skip_reason, _ = self._parse_score_breakdown_payload(row["score_breakdown"])
                 normalized_priority, _ = normalize_persisted_priority(
                     row["fit_score"],
@@ -2801,6 +2977,7 @@ class Store:
             rows = conn.execute(
                 """SELECT score_breakdown, location, salary, salary_min, salary_max, salary_currency FROM jobs
                    WHERE scored_at IS NOT NULL
+                     AND duplicate_of IS NULL
                      AND date(scored_at) >= date('now', ?)""",
                 (f"-{days} days",)
             ).fetchall()
@@ -2886,6 +3063,12 @@ class Store:
 
     # ── Rescore support ─────────────────────────────────────────────
 
+    # Postings a bulk rescore must never select, in any scope.
+    _RESCORE_EXCLUSIONS_SQL = (
+        "duplicate_of IS NULL",
+        f"COALESCE(dismissal_reason, '') != '{IGNORED_COMPANY_REASON}'",
+    )
+
     def get_jobs_for_rescore(
         self,
         scope: Literal["all", "failed_recent", "unscored_new", "recent_scored"] = "all",
@@ -2928,7 +3111,8 @@ class Store:
                 f"""
                 SELECT *
                 FROM jobs
-                WHERE {where_sql}
+                WHERE ({where_sql})
+                  AND {" AND ".join(self._RESCORE_EXCLUSIONS_SQL)}
                 ORDER BY
                     CASE WHEN scored_at IS NULL THEN first_seen_at ELSE scored_at END DESC
                 """,

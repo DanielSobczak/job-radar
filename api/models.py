@@ -66,11 +66,15 @@ class JobResponse(BaseModel):
     company_quality_signals: list[str] = []
     workplace_type: Optional[str] = None
     raw_location: Optional[str] = None
+    duplicate_count: int = 0
+    primary_posting_id: Optional[int] = None
 
     @classmethod
     def from_row(cls, row: dict) -> "JobResponse":
         """Parse a SQLite row dict into a JobResponse."""
         row_data = dict(row)
+        row_data["primary_posting_id"] = row_data.get("duplicate_of")
+        row_data["duplicate_count"] = row_data.get("duplicate_count") or 0
         row_data.setdefault("next_stage_label", row_data.get("next_step"))
         row_data.setdefault("next_stage_date", row_data.get("next_step_date"))
         row_data.setdefault("next_stage_canonical_phase", row_data.get("next_stage_canonical_phase"))
@@ -131,8 +135,16 @@ class JobResponse(BaseModel):
         )
 
 
+class DuplicateLocation(BaseModel):
+    id: int
+    title: str
+    location: str
+    url: str
+
+
 class JobDetailResponse(JobResponse):
     description: Optional[str] = None
+    duplicates: list[DuplicateLocation] = []
 
 
 class JobListResponse(BaseModel):

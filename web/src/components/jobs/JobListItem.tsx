@@ -88,6 +88,11 @@ export function JobListItem({ job, boardHref }: { job: JobResponse; boardHref: s
                   </Tooltip>
                 )}
               </TooltipProvider>
+              {job.duplicate_count > 0 && (
+                <Badge variant="outline" className="text-[10px] font-medium px-2 py-0 h-4 bg-primary/5 border-primary/20 text-primary">
+                  +{job.duplicate_count} {job.duplicate_count === 1 ? 'location' : 'locations'}
+                </Badge>
+              )}
               {job.status !== 'new' && (
                 <div className="flex items-center gap-1.5">
                   <Badge variant="secondary" className="capitalize text-[10px] font-normal px-1.5 py-0 h-4 opacity-80">

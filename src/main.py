@@ -28,7 +28,8 @@ from src.description_hydration import (
 from src.models import CandidateJob, RawJob
 from src.providers.ats_resolvers import SINGLE_JOB_FETCHERS
 from src.providers import PROVIDER_REGISTRY, ProviderContext
-from src.prefilter import prefilter
+from src.duplicates import collapse_candidates
+from src.prefilter import ignored_company_names, prefilter
 from src.reporter import (
     print_candidates,
     print_results,
@@ -466,6 +467,14 @@ async def run() -> None:
             emit_progress(2, "Deduplicating", f"{new_jobs_count} new jobs identified", duration=timer.get_stage_duration())
         logger.info("Found %d new jobs (from %d raw)", new_jobs_count, len(raw_jobs))
 
+        # Apply Ignored Companies to saved postings before new postings are read.
+        ignored_result = store.apply_ignored_companies(ignored_company_names(keywords_config))
+        logger.info(
+            "Ignored Companies: dismissed %d, restored %d",
+            ignored_result["dismissed"],
+            ignored_result["restored"],
+        )
+
         companies_scanned = ", ".join(args.source)
         timer.reset_stage()
 
@@ -574,8 +583,15 @@ async def run() -> None:
             
             candidates_raw = [j for j in candidates_raw if j.description]
 
-        candidates, rejected = prefilter(candidates_raw, keywords_config, progress_callback=pre_p_callback)
-        
+        # Tracked postings and manual imports are never dismissed as an Ignored Company,
+        # but still go through the title, exclusion and location checks.
+        protected_ids = store.get_protected_ids(
+            j.db_id for j in candidates_raw if getattr(j, "db_id", None)
+        )
+        candidates, rejected = prefilter(
+            candidates_raw, keywords_config, progress_callback=pre_p_callback, protected_ids=protected_ids
+        )
+
         if args.json_progress:
             emit_progress(3, "Pre-filtering", f"Finalizing {len(rejected) + len(candidates)} results...")
 
@@ -586,6 +602,18 @@ async def run() -> None:
         if args.json_progress:
             emit_progress(3, "Pre-filtering", f"{len(candidates)} candidates")
         logger.info("%d candidates after full pre-filter", len(candidates))
+
+        if not skip_collection:
+            collapsed = collapse_candidates(candidates, store, keywords_config)
+            candidates = collapsed.candidates
+            duplicates_found = collapsed.among_candidates
+            saved_duplicates_found = collapsed.among_saved
+            logger.info(
+                "Found %d Duplicate Postings among this Run's candidates; %d go to scoring",
+                duplicates_found,
+                len(candidates),
+            )
+            logger.info("Found %d Duplicate Postings among saved postings", saved_duplicates_found)
     else:
         # For rescore, we skip pre-filtering entirely
         candidates = candidates_raw
@@ -600,6 +628,9 @@ async def run() -> None:
         "candidates": len(candidates),
         "total_duration": format_duration(timer.get_total_duration()),
     }
+    if not skip_collection:
+        scan_stats["duplicate_postings"] = duplicates_found
+        scan_stats["saved_duplicate_postings"] = saved_duplicates_found
     if aggregator_requested:
         scan_stats["aggregator_sync"] = "incomplete" if aggregator_incomplete else "complete"
 

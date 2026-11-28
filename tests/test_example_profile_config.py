@@ -30,3 +30,9 @@ def test_example_config_web_search_block_has_ats_and_open_queries():
     assert settings.per_run == 50
     assert settings.scrapes_per_run == 10
     assert settings.listings_per_run == 5
+
+
+def test_example_config_documents_company_exclusions_commented_out():
+    text = EXAMPLE_CONFIG.read_text(encoding="utf-8")
+    assert "# company_exclusions:" in text
+    assert "company_exclusions" not in yaml.safe_load(text)["keywords"]

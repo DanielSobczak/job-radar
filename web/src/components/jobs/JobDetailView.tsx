@@ -62,6 +62,7 @@ import {
   Archive,
 } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
@@ -699,6 +700,14 @@ export function JobDetailView({
                   Reason: {job.dismissal_reason}
                 </Badge>
               )}
+              {job.primary_posting_id != null && (
+                <Link
+                  href={`/jobs/detail?id=${job.primary_posting_id}&from=${encodeURIComponent(boardHref)}`}
+                  className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-7 rounded-full px-3 text-xs')}
+                >
+                  View Primary Posting
+                </Link>
+              )}
               {job.status === 'archived' && (
                 <Badge variant="outline" className="px-3 border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300">
                   Last seen: {job.last_seen_at ? formatDate(job.last_seen_at) : 'unknown'}
@@ -1146,6 +1155,25 @@ export function JobDetailView({
           <div className="space-y-4">
             <h2 className="text-2xl font-bold tracking-tight underline decoration-primary/30 decoration-4 underline-offset-8">Job Description</h2>
             <JobDescription content={job.description ?? undefined} isSparse={job.is_sparse} />
+            {job.duplicates.length > 0 && (
+              <div className="space-y-2 rounded-2xl border border-border/50 p-4">
+                <h3 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">Also posted in</h3>
+                <ul className="flex flex-wrap gap-2">
+                  {job.duplicates.map((duplicate) => (
+                    <li key={duplicate.id}>
+                      <a
+                        href={duplicate.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-full border border-primary/20 px-3 py-1 text-sm hover:border-primary/40 hover:bg-primary/5"
+                      >
+                        {duplicate.location || duplicate.title} <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="flex flex-col items-stretch gap-2 pt-2 sm:items-center">
               {hasJobUrl && (
                 <a

@@ -1,6 +1,7 @@
 {
   "reasons": {
     "Failed Title Filter": 27878,
+    "Duplicate Posting": 3,
     "Location Excluded: \\b(us|usa|united states|north america|can|canada|india|latam|south america|australia|asia|philippines|manila|bangalore|san\\s+francis|boston|\\bma\\b|california|\\bca\\b|texas|\\btx\\b|florida|\\bfl\\b)\\b": 370,
     "Location Mismatch: New York, NY": 15,
     "Location Mismatch: Hyderabad": 9,
@@ -27,5 +28,5 @@
     "Location Mismatch: Beijing, China": 1,
     "Location Mismatch: Ann Arbor, MI": 1
   },
-  "total": 28322
+  "total": 28325
 }

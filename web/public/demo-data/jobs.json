@@ -53,7 +53,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 264,
@@ -111,7 +113,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 231,
@@ -169,7 +173,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 138,
@@ -227,7 +233,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 30,
@@ -283,7 +291,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 3,
+      "primary_posting_id": null
     },
     {
       "id": 23,
@@ -341,7 +351,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 24,
@@ -399,7 +411,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 20,
@@ -460,7 +474,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 29,
@@ -517,7 +533,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 27616,
@@ -572,7 +590,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 130,
@@ -629,7 +649,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 27456,
@@ -685,7 +707,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 289,
@@ -743,7 +767,9 @@
       "is_sparse": true,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 284,
@@ -799,7 +825,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 176,
@@ -857,7 +885,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 73,
@@ -915,7 +945,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 5,
@@ -971,7 +1003,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 285,
@@ -1027,7 +1061,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 232,
@@ -1085,7 +1121,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 229,
@@ -1145,7 +1183,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 131,
@@ -1205,7 +1245,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 83,
@@ -1261,7 +1303,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 75,
@@ -1321,7 +1365,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 32,
@@ -1379,7 +1425,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 31,
@@ -1435,7 +1483,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 27,
@@ -1492,7 +1542,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 271,
@@ -1549,7 +1601,9 @@
       "is_sparse": true,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 157,
@@ -1609,7 +1663,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 74,
@@ -1668,7 +1724,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 288,
@@ -1725,7 +1783,9 @@
       "is_sparse": true,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 266,
@@ -1787,7 +1847,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 238,
@@ -1846,7 +1908,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 129,
@@ -1903,7 +1967,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 53,
@@ -1959,7 +2025,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 6,
@@ -2017,7 +2085,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 290,
@@ -2073,7 +2143,9 @@
       "is_sparse": true,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 249,
@@ -2130,7 +2202,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 77,
@@ -2190,7 +2264,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 27460,
@@ -2246,7 +2322,9 @@
       "is_sparse": true,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 27459,
@@ -2302,7 +2380,9 @@
       "is_sparse": true,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 247,
@@ -2359,7 +2439,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 246,
@@ -2416,7 +2498,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 120,
@@ -2473,7 +2557,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 42,
@@ -2530,7 +2616,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 250,
@@ -2587,7 +2675,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 248,
@@ -2644,7 +2734,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 45,
@@ -2701,7 +2793,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 44,
@@ -2758,7 +2852,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 28,
@@ -2815,7 +2911,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 27458,
@@ -2871,7 +2969,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 27457,
@@ -2927,7 +3027,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 281,
@@ -2984,7 +3086,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 278,
@@ -3043,7 +3147,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 272,
@@ -3102,7 +3208,9 @@
       "is_sparse": true,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 172,
@@ -3162,7 +3270,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 119,
@@ -3218,7 +3328,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 35,
@@ -3276,7 +3388,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 3,
@@ -3332,7 +3446,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 255,
@@ -3388,7 +3504,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 291,
@@ -3446,7 +3564,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 282,
@@ -3503,7 +3623,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 260,
@@ -3561,7 +3683,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 252,
@@ -3617,7 +3741,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 127,
@@ -3674,7 +3800,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 259,
@@ -3731,7 +3859,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 253,
@@ -3787,7 +3917,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 258,
@@ -3844,7 +3976,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 27614,
@@ -3899,7 +4033,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 254,
@@ -3956,7 +4092,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 237,
@@ -4013,7 +4151,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 235,
@@ -4069,7 +4209,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 85,
@@ -4125,7 +4267,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 52,
@@ -4180,7 +4324,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 27620,
@@ -4237,7 +4383,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 27615,
@@ -4291,7 +4439,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 27612,
@@ -4347,7 +4497,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 27455,
@@ -4403,7 +4555,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 27454,
@@ -4459,7 +4613,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 27452,
@@ -4515,7 +4671,9 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
     },
     {
       "id": 279,
@@ -4572,10 +4730,186 @@
       "is_sparse": false,
       "company_quality_signals": [],
       "workplace_type": null,
-      "raw_location": null
+      "raw_location": null,
+      "duplicate_count": 0,
+      "primary_posting_id": null
+    },
+    {
+      "id": 900001,
+      "ats_platform": "greenhouse",
+      "company_slug": "stripe",
+      "company_name": "Stripe",
+      "title": "Backend Engineer, Billing/Tax - Dublin, Ireland",
+      "location": "N/A",
+      "url": "https://stripe.com/jobs/search?gh_jid=7217048?loc=dublin",
+      "posted_at": "2026-04-01T11:46:05-04:00",
+      "first_seen_at": "2026-04-10T13:15:58.489074",
+      "last_seen_at": "2026-04-11T18:47:55.082347",
+      "fit_score": 82,
+      "score_reasoning": "This role is an exceptional match for your profile. Your 7 years of backend experience and proven expertise building billing systems at Stackflo (€2M/month SaaS billing engine in Go, payment flows, Postgres-backed reliability) directly align with the Billing/Tax team's focus on subscription management and financial automation. The 2–12+ years range confirms senior-level positioning, and the role emphasizes Go and large-scale distributed systems—your core specialization. The location is listed as 'N/A', indicating global or remote-first flexibility, removing geographic friction. Event-driven architecture is listed as a preferred qualification; while you lack formal event-driven patterns beyond pub/sub, your microservices and job-queue background provide a strong bridge into this domain. This role supports your stated career direction: deepening technical leadership in high-scale financial systems.",
+      "score_breakdown": {
+        "dimensions": {
+          "tech_stack_match": 85,
+          "seniority_match": 82,
+          "remote_location_fit": 85,
+          "growth_potential": 85
+        },
+        "key_matches": [
+          "Billing/subscription systems",
+          "Go backend",
+          "Large-scale distributed systems",
+          "Stripe's financial infrastructure focus",
+          "Revenue operations platform",
+          "Python/Go language preferences"
+        ],
+        "red_flags": [
+          "Event-driven architecture is preferred—you have pub/sub consumer experience but limited producer/CQRS patterns",
+          "Location flexibility not explicit (N/A)—verify remote eligibility before applying, though global posting suggests positive signal"
+        ],
+        "fit_category": "core_fit",
+        "apply_priority": "high"
+      },
+      "scored_at": "2026-04-10T13:52:12.515227",
+      "status": "dismissed",
+      "application_status": null,
+      "applied_at": null,
+      "notes": null,
+      "next_stage_label": null,
+      "next_stage_date": null,
+      "next_stage_canonical_phase": null,
+      "next_stage_note": null,
+      "source": "pipeline",
+      "dismissal_reason": "Duplicate Posting",
+      "match_tier": "signal_match",
+      "salary": null,
+      "salary_min": null,
+      "salary_max": null,
+      "salary_currency": null,
+      "is_sparse": false,
+      "company_quality_signals": [],
+      "workplace_type": null,
+      "raw_location": null,
+      "primary_posting_id": 30,
+      "duplicate_count": 0
+    },
+    {
+      "id": 900002,
+      "ats_platform": "greenhouse",
+      "company_slug": "stripe",
+      "company_name": "Stripe",
+      "title": "Backend Engineer, Billing/Tax - Seattle, WA, USA",
+      "location": "N/A",
+      "url": "https://stripe.com/jobs/search?gh_jid=7217048?loc=seattle",
+      "posted_at": "2026-04-01T11:46:05-04:00",
+      "first_seen_at": "2026-04-10T13:15:58.489074",
+      "last_seen_at": "2026-04-11T18:47:55.082347",
+      "fit_score": 82,
+      "score_reasoning": "This role is an exceptional match for your profile. Your 7 years of backend experience and proven expertise building billing systems at Stackflo (€2M/month SaaS billing engine in Go, payment flows, Postgres-backed reliability) directly align with the Billing/Tax team's focus on subscription management and financial automation. The 2–12+ years range confirms senior-level positioning, and the role emphasizes Go and large-scale distributed systems—your core specialization. The location is listed as 'N/A', indicating global or remote-first flexibility, removing geographic friction. Event-driven architecture is listed as a preferred qualification; while you lack formal event-driven patterns beyond pub/sub, your microservices and job-queue background provide a strong bridge into this domain. This role supports your stated career direction: deepening technical leadership in high-scale financial systems.",
+      "score_breakdown": {
+        "dimensions": {
+          "tech_stack_match": 85,
+          "seniority_match": 82,
+          "remote_location_fit": 85,
+          "growth_potential": 85
+        },
+        "key_matches": [
+          "Billing/subscription systems",
+          "Go backend",
+          "Large-scale distributed systems",
+          "Stripe's financial infrastructure focus",
+          "Revenue operations platform",
+          "Python/Go language preferences"
+        ],
+        "red_flags": [
+          "Event-driven architecture is preferred—you have pub/sub consumer experience but limited producer/CQRS patterns",
+          "Location flexibility not explicit (N/A)—verify remote eligibility before applying, though global posting suggests positive signal"
+        ],
+        "fit_category": "core_fit",
+        "apply_priority": "high"
+      },
+      "scored_at": "2026-04-10T13:52:12.515227",
+      "status": "dismissed",
+      "application_status": null,
+      "applied_at": null,
+      "notes": null,
+      "next_stage_label": null,
+      "next_stage_date": null,
+      "next_stage_canonical_phase": null,
+      "next_stage_note": null,
+      "source": "pipeline",
+      "dismissal_reason": "Duplicate Posting",
+      "match_tier": "signal_match",
+      "salary": null,
+      "salary_min": null,
+      "salary_max": null,
+      "salary_currency": null,
+      "is_sparse": false,
+      "company_quality_signals": [],
+      "workplace_type": null,
+      "raw_location": null,
+      "primary_posting_id": 30,
+      "duplicate_count": 0
+    },
+    {
+      "id": 900003,
+      "ats_platform": "greenhouse",
+      "company_slug": "stripe",
+      "company_name": "Stripe",
+      "title": "Backend Engineer, Billing/Tax - Singapore",
+      "location": "N/A",
+      "url": "https://stripe.com/jobs/search?gh_jid=7217048?loc=singapore",
+      "posted_at": "2026-04-01T11:46:05-04:00",
+      "first_seen_at": "2026-04-10T13:15:58.489074",
+      "last_seen_at": "2026-04-11T18:47:55.082347",
+      "fit_score": 82,
+      "score_reasoning": "This role is an exceptional match for your profile. Your 7 years of backend experience and proven expertise building billing systems at Stackflo (€2M/month SaaS billing engine in Go, payment flows, Postgres-backed reliability) directly align with the Billing/Tax team's focus on subscription management and financial automation. The 2–12+ years range confirms senior-level positioning, and the role emphasizes Go and large-scale distributed systems—your core specialization. The location is listed as 'N/A', indicating global or remote-first flexibility, removing geographic friction. Event-driven architecture is listed as a preferred qualification; while you lack formal event-driven patterns beyond pub/sub, your microservices and job-queue background provide a strong bridge into this domain. This role supports your stated career direction: deepening technical leadership in high-scale financial systems.",
+      "score_breakdown": {
+        "dimensions": {
+          "tech_stack_match": 85,
+          "seniority_match": 82,
+          "remote_location_fit": 85,
+          "growth_potential": 85
+        },
+        "key_matches": [
+          "Billing/subscription systems",
+          "Go backend",
+          "Large-scale distributed systems",
+          "Stripe's financial infrastructure focus",
+          "Revenue operations platform",
+          "Python/Go language preferences"
+        ],
+        "red_flags": [
+          "Event-driven architecture is preferred—you have pub/sub consumer experience but limited producer/CQRS patterns",
+          "Location flexibility not explicit (N/A)—verify remote eligibility before applying, though global posting suggests positive signal"
+        ],
+        "fit_category": "core_fit",
+        "apply_priority": "high"
+      },
+      "scored_at": "2026-04-10T13:52:12.515227",
+      "status": "dismissed",
+      "application_status": null,
+      "applied_at": null,
+      "notes": null,
+      "next_stage_label": null,
+      "next_stage_date": null,
+      "next_stage_canonical_phase": null,
+      "next_stage_note": null,
+      "source": "pipeline",
+      "dismissal_reason": "Duplicate Posting",
+      "match_tier": "signal_match",
+      "salary": null,
+      "salary_min": null,
+      "salary_max": null,
+      "salary_currency": null,
+      "is_sparse": false,
+      "company_quality_signals": [],
+      "workplace_type": null,
+      "raw_location": null,
+      "primary_posting_id": 30,
+      "duplicate_count": 0
     }
   ],
-  "total": 28630,
+  "total": 28633,
   "page": 1,
   "pages": 358,
   "per_page": 80

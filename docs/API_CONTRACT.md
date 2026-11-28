@@ -70,10 +70,20 @@ interface JobResponse {
   company_quality_signals: string[]
   workplace_type?: string | null
   raw_location?: string | null
+  duplicate_count: number            // Duplicate Postings linked to this posting; 0 unless it is a Primary Posting
+  primary_posting_id?: number | null // Primary Posting's id when this is a Duplicate Posting, otherwise null
+}
+
+interface DuplicateLocation {
+  id: number
+  title: string
+  location: string // dropped title segment when the Duplicate Posting's title has one, otherwise its location field
+  url: string
 }
 
 interface JobDetailResponse extends JobResponse {
   description?: string | null
+  duplicates: DuplicateLocation[] // a Primary Posting's Duplicate Postings sorted by location; empty otherwise
 }
 
 interface JobListResponse {
@@ -173,7 +183,7 @@ Key model split:
 
 ### `GET /api/jobs`
 
-Paginated job list for the board.
+Paginated job list for the board. Each job carries `duplicate_count` (computed in the same query) and `primary_posting_id`. Duplicate Postings are dismissed, so they only appear when `status` includes `dismissed` or is omitted.
 
 Query parameters:
 
@@ -199,7 +209,7 @@ Response: `JobListResponse`
 
 ### `GET /api/jobs/{job_id}`
 
-Single job with full description.
+Single job with full description. For a Primary Posting, `duplicates` lists its Duplicate Postings (`{id, title, location, url}`, sorted by `location`) and `duplicate_count` is their number. For a Duplicate Posting, `primary_posting_id` is its Primary's id.
 
 Response: `JobDetailResponse`
 

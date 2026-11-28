@@ -125,6 +125,8 @@ Important model split:
 - `next_stage_canonical_phase`
 - `next_stage_note`
 
+`JobResponse` also carries Duplicate Posting fields: `duplicate_count` (Duplicate Postings linked to a Primary Posting, otherwise 0) and `primary_posting_id` (the Primary's id when the job is a Duplicate Posting). `JobDetailResponse` adds `duplicates`, a list of `{id, title, location, url}` for a Primary Posting.
+
 ## Store Contract
 
 The API depends on higher-level `Store` methods rather than touching SQLite directly from routers.

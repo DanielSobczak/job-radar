@@ -14,7 +14,7 @@
     }
   ],
   "pipeline_funnel": {
-    "collected": 28630,
+    "collected": 28633,
     "passed_prefilter": 308,
     "high_priority": 6,
     "applied": 1
