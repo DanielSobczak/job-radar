@@ -244,7 +244,7 @@ def test_enabling_mid_week_starts_nothing_and_the_first_tick_at_the_slot_starts_
 def test_scheduled_run_uses_the_providers_the_endpoint_selects_by_default_and_is_not_a_dry_run(
     client, default_profile, clock, launcher, monkeypatch
 ):
-    monkeypatch.delenv("FIRECRAWL_API_KEY", raising=False)
+    monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
     save(client)
     providers = client.get("/api/pipeline/providers", params={"profile": "default"}).json()
     expected = [p["name"] for p in providers if p["selected_by_default"]]
@@ -256,7 +256,7 @@ def test_scheduled_run_uses_the_providers_the_endpoint_selects_by_default_and_is
 
 
 def test_web_search_runs_only_when_the_profile_opts_in(client, profiles, launcher, clock, monkeypatch):
-    monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-test")
+    monkeypatch.setenv("SERPAPI_API_KEY", "serp-test")
     add_profile(profiles, "default", config="providers:\n  web_search:\n    enabled: true\n")
     save(client)
 

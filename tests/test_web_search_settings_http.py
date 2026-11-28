@@ -47,7 +47,7 @@ def _profile(tmp_path: Path, monkeypatch, content: str | None = CONFIG) -> Path:
 
 def test_get_returns_defaults_when_profile_has_no_web_search_block(monkeypatch, tmp_path):
     _profile(tmp_path, monkeypatch, "keywords: {}\n")
-    monkeypatch.delenv("FIRECRAWL_API_KEY", raising=False)
+    monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
 
     with TestClient(app) as client:
         response = client.get("/api/profile/demo/web-search")
@@ -61,13 +61,13 @@ def test_get_returns_defaults_when_profile_has_no_web_search_block(monkeypatch, 
         "max_scrapes_per_run": 10,
         "max_listings_per_run": 5,
         "queries": [],
-        "unavailable_reason": "Set FIRECRAWL_API_KEY",
+        "unavailable_reason": "Set SERPAPI_API_KEY",
     }
 
 
 def test_get_reflects_the_profile_config_and_key_presence(monkeypatch, tmp_path):
     _profile(tmp_path, monkeypatch)
-    monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-secret")
+    monkeypatch.setenv("SERPAPI_API_KEY", "serp-secret")
 
     with TestClient(app) as client:
         body = client.get("/api/profile/demo/web-search").json()
@@ -82,7 +82,7 @@ def test_get_reflects_the_profile_config_and_key_presence(monkeypatch, tmp_path)
         "queries": ['site:jobs.ashbyhq.com "senior python"'],
         "unavailable_reason": None,
     }
-    assert "fc-secret" not in str(body)
+    assert "serp-secret" not in str(body)
 
 
 def test_put_writes_web_search_block_and_keeps_the_rest_of_the_config(monkeypatch, tmp_path):
