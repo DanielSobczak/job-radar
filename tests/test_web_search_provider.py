@@ -12,6 +12,9 @@ from src.providers import PROVIDER_REGISTRY, ProviderContext, local_ats
 from src.providers.web_search import WebSearchProvider
 from src.main import build_parser
 
+SERPAPI_SEARCH_URL = "https://serpapi.com/search"
+SERPAPI_NO_RESULTS = "Google hasn't returned any results for this query."
+SERPAPI_OUT_OF_SEARCHES = "Your account has run out of searches."
 FIRECRAWL_SEARCH_URL = "https://api.firecrawl.dev/v2/search"
 FIRECRAWL_SCRAPE_URL = "https://api.firecrawl.dev/v2/scrape"
 
@@ -45,11 +48,16 @@ def _posting_page(**overrides) -> str:
 
 
 class FakeWeb:
-    """Routes httpx requests: Firecrawl search by query, ATS APIs by URL."""
+    """Routes httpx requests: SerpApi and Firecrawl search by query, ATS APIs by URL.
+
+    SerpApi answers 10 organic results per `start` offset from search_results[query].
+    """
 
     def __init__(self, search_results=None, search_status=None, ats=None):
         self.search_results: dict[str, list[str]] = search_results or {}
         self.search_status: dict[str, int] = search_status or {}
+        self.search_status_at: dict[tuple[str, int], int] = {}
+        self.search_errors: dict[str, str] = {}
         self.ats: dict[str, dict] = ats or {}
         self.html: dict[str, str] = {}
         self.boards: dict[tuple[str, str], list[str]] = {}
@@ -58,6 +66,7 @@ class FakeWeb:
         self.scrape_status: dict[str, int] = {}
         self.search_bodies: list[dict] = []
         self.search_headers: list[httpx.Headers] = []
+        self.search_urls: list[str] = []
         self.scrape_bodies: list[dict] = []
         self.ats_requests: list[str] = []
 
@@ -65,8 +74,36 @@ class FakeWeb:
     def scraped_urls(self) -> list[str]:
         return [body["url"] for body in self.scrape_bodies]
 
+    def _serpapi(self, request: httpx.Request) -> httpx.Response:
+        params = dict(request.url.params)
+        query, start = params["q"], int(params.get("start", 0))
+        self.search_urls.append(str(request.url))
+        self.search_headers.append(request.headers)
+        self.search_bodies.append({"query": query, "start": start, "tbs": params.get("tbs"), "params": params})
+        status = self.search_status_at.get((query, start)) or self.search_status.get(query)
+        if status:
+            error = self.search_errors.get(query) or (
+                SERPAPI_OUT_OF_SEARCHES if status == 429 else "SerpApi says no"
+            )
+            return httpx.Response(status, json={"error": error})
+        links = self.search_results.get(query, [])[start : start + 10]
+        if not links:
+            return httpx.Response(
+                200,
+                json={
+                    "search_metadata": {"status": "Success"},
+                    "search_information": {"organic_results_state": "Fully empty"},
+                    "error": SERPAPI_NO_RESULTS,
+                },
+            )
+        organic = [{"position": start + i + 1, "title": "t", "link": u} for i, u in enumerate(links)]
+        return httpx.Response(200, json={"search_metadata": {"status": "Success"}, "organic_results": organic})
+
     def handler(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
+        if url.split("?")[0] == SERPAPI_SEARCH_URL:
+            return self._serpapi(request)
+
         if url == FIRECRAWL_SEARCH_URL:
             body = json.loads(request.content)
             self.search_bodies.append(body)
@@ -109,6 +146,8 @@ def fake_web(monkeypatch):
         return real_client(*args, **kwargs)
 
     monkeypatch.setattr(httpx, "AsyncClient", client_factory)
+    monkeypatch.delenv("WEB_SEARCH_BACKEND", raising=False)
+    monkeypatch.setenv("SERPAPI_API_KEY", "serp-test-key")
     monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-test")
     for platform in local_ats.FETCHERS:
         monkeypatch.setitem(local_ats.FETCHERS, platform, _fake_board_fetcher(web, platform))
@@ -161,10 +200,48 @@ def _run(ctx: ProviderContext):
     return asyncio.run(WebSearchProvider().fetch_jobs(ctx))
 
 
-def test_provider_is_registered_with_firecrawl_description():
+def test_provider_is_registered_and_names_the_active_search_backend(monkeypatch):
+    monkeypatch.delenv("WEB_SEARCH_BACKEND", raising=False)
     provider = PROVIDER_REGISTRY["web_search"]
     assert provider.display_name == "Web Search"
-    assert "Firecrawl" in provider.description
+    assert "SerpApi" in provider.description
+    monkeypatch.setenv("WEB_SEARCH_BACKEND", " Firecrawl ")
+    assert "Runs your Search Queries through Firecrawl" in provider.description
+    monkeypatch.setenv("WEB_SEARCH_BACKEND", "bing")
+    assert "SerpApi" not in provider.description and "through Firecrawl" not in provider.description
+
+
+@pytest.mark.parametrize(
+    ("backend", "reason"),
+    [
+        (None, "Set SERPAPI_API_KEY"),
+        ("serpapi", "Set SERPAPI_API_KEY"),
+        ("  SerpAPI ", "Set SERPAPI_API_KEY"),
+        ("", "Set SERPAPI_API_KEY"),
+        ("firecrawl", "Set FIRECRAWL_API_KEY"),
+        ("FIRECRAWL", "Set FIRECRAWL_API_KEY"),
+        ("bing", "Unsupported WEB_SEARCH_BACKEND 'bing' (serpapi, firecrawl)"),
+    ],
+)
+def test_unavailable_reason_names_the_active_search_backend_key(monkeypatch, backend, reason):
+    for key in ("SERPAPI_API_KEY", "FIRECRAWL_API_KEY", "WEB_SEARCH_BACKEND"):
+        monkeypatch.delenv(key, raising=False)
+    if backend is not None:
+        monkeypatch.setenv("WEB_SEARCH_BACKEND", backend)
+
+    assert WebSearchProvider().unavailable_reason() == reason
+
+
+def test_provider_is_available_when_the_active_backends_key_is_set(monkeypatch):
+    for key in ("SERPAPI_API_KEY", "FIRECRAWL_API_KEY", "WEB_SEARCH_BACKEND"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("FIRECRAWL_API_KEY", "fc")
+    assert WebSearchProvider().unavailable_reason() == "Set SERPAPI_API_KEY"
+    monkeypatch.setenv("SERPAPI_API_KEY", "serp")
+    assert WebSearchProvider().unavailable_reason() is None
+    monkeypatch.setenv("WEB_SEARCH_BACKEND", "firecrawl")
+    monkeypatch.delenv("FIRECRAWL_API_KEY")
+    assert WebSearchProvider().unavailable_reason() == "Set FIRECRAWL_API_KEY"
 
 
 def test_cli_default_sources_exclude_web_search():
@@ -172,16 +249,52 @@ def test_cli_default_sources_exclude_web_search():
     assert "web_search" not in args.source
 
 
-def test_missing_api_key_returns_empty_without_calls(fake_web, monkeypatch, caplog):
-    monkeypatch.delenv("FIRECRAWL_API_KEY")
+@pytest.mark.parametrize(
+    ("backend", "missing"),
+    [(None, "SERPAPI_API_KEY"), ("serpapi", "SERPAPI_API_KEY"), ("firecrawl", "FIRECRAWL_API_KEY")],
+)
+def test_missing_active_key_returns_empty_without_calls_and_logs_once(fake_web, monkeypatch, caplog, backend, missing):
+    if backend:
+        monkeypatch.setenv("WEB_SEARCH_BACKEND", backend)
+    monkeypatch.delenv(missing)
     fake_web.search_results = {"q": ["https://boards.greenhouse.io/acme/jobs/1"]}
 
     with caplog.at_level(logging.INFO):
         jobs = _run(_ctx(queries=["q"]))
 
     assert jobs == []
-    assert fake_web.search_bodies == []
-    assert "FIRECRAWL_API_KEY" in caplog.text
+    assert fake_web.search_bodies == [] and fake_web.ats_requests == []
+    assert caplog.text.count(f"Set {missing}") == 1
+
+
+def test_unsupported_backend_returns_empty_without_calls_and_logs_the_reason(fake_web, monkeypatch, caplog):
+    monkeypatch.setenv("WEB_SEARCH_BACKEND", "bing")
+    fake_web.search_results = {"q": ["https://boards.greenhouse.io/acme/jobs/1"]}
+
+    with caplog.at_level(logging.INFO):
+        jobs = _run(_ctx(queries=["q"]))
+
+    assert jobs == []
+    assert fake_web.search_bodies == [] and fake_web.ats_requests == []
+    assert "Unsupported WEB_SEARCH_BACKEND 'bing' (serpapi, firecrawl)" in caplog.text
+
+
+def test_serpapi_without_firecrawl_key_still_fetches_ats_and_says_scraping_is_off_once(fake_web, monkeypatch, caplog):
+    monkeypatch.delenv("FIRECRAWL_API_KEY")
+    fake_web.search_results = {
+        "a": ["https://boards.greenhouse.io/acme/jobs/1", _linkedin(1)],
+        "b": [_linkedin(2)],
+    }
+    fake_web.ats = {"https://boards-api.greenhouse.io/v1/boards/acme/jobs/1": _greenhouse_payload("1")}
+    fake_web.pages = {_linkedin(1): _posting_page(), _linkedin(2): _posting_page()}
+
+    with caplog.at_level(logging.INFO):
+        jobs = _run(_ctx(queries=["a", "b"]))
+
+    assert [(j.ats_platform, j.job_id) for j in jobs] == [("greenhouse", "1")]
+    assert fake_web.scrape_bodies == []
+    assert [b["query"] for b in fake_web.search_bodies] == ["a", "b"]
+    assert caplog.text.count("scraping is off") == 1
 
 
 def test_ats_result_is_fetched_under_real_ats_identity(fake_web):
@@ -203,7 +316,37 @@ def test_ats_result_is_fetched_under_real_ats_identity(fake_web):
     assert fake_web.ats_requests == ["https://boards-api.greenhouse.io/v1/boards/acme/jobs/123"]
 
 
-def test_search_request_carries_key_recency_and_limit_without_scraping(fake_web):
+def test_serpapi_request_is_a_google_search_with_key_query_and_recency(fake_web):
+    _run(_ctx(queries=["site:jobs.lever.co python"], recency="month"))
+
+    request = fake_web.search_bodies[0]["params"]
+    assert request == {
+        "api_key": "serp-test-key",
+        "engine": "google",
+        "q": "site:jobs.lever.co python",
+        "tbs": "qdr:m",
+        "start": "0",
+    }
+    assert fake_web.search_urls[0].startswith("https://serpapi.com/search?")
+
+
+@pytest.mark.parametrize(("recency", "tbs"), [("day", "qdr:d"), ("week", "qdr:w"), ("month", "qdr:m")])
+def test_recency_maps_to_tbs_on_serpapi(fake_web, recency, tbs):
+    _run(_ctx(queries=["q"], recency=recency))
+
+    assert fake_web.search_bodies[0]["tbs"] == tbs
+
+
+def test_defaults_to_past_week_and_serpapi(fake_web):
+    _run(_ctx(queries=["q"]))
+
+    assert fake_web.search_bodies[0]["tbs"] == "qdr:w"
+    assert fake_web.search_bodies[0]["start"] == 0
+
+
+def test_firecrawl_search_request_carries_key_recency_and_limit_without_scraping(fake_web, monkeypatch):
+    monkeypatch.setenv("WEB_SEARCH_BACKEND", "firecrawl")
+
     _run(_ctx(queries=["q"], recency="month", max_results_per_query=7))
 
     assert fake_web.search_headers[0]["authorization"] == "Bearer fc-test"
@@ -212,14 +355,21 @@ def test_search_request_carries_key_recency_and_limit_without_scraping(fake_web)
     assert body["limit"] == 7
     assert body["tbs"] == "qdr:m"
     assert "scrapeOptions" not in body
+    assert fake_web.search_urls == []
 
 
-def test_defaults_to_past_week_and_low_limit(fake_web):
-    _run(_ctx(queries=["q"]))
+def test_firecrawl_search_defaults_to_one_request_with_limit_10(fake_web, monkeypatch, caplog):
+    monkeypatch.setenv("WEB_SEARCH_BACKEND", "FireCrawl")
+    fake_web.search_results = {"q": ["https://boards.greenhouse.io/acme/jobs/1"]}
+    fake_web.ats = {"https://boards-api.greenhouse.io/v1/boards/acme/jobs/1": _greenhouse_payload("1")}
 
-    body = fake_web.search_bodies[0]
-    assert body["tbs"] == "qdr:w"
-    assert body["limit"] == 10
+    with caplog.at_level(logging.INFO):
+        jobs = _run(_ctx(queries=["q"]))
+
+    assert [j.job_id for j in jobs] == ["1"]
+    assert [b["limit"] for b in fake_web.search_bodies] == [10]
+    assert "searches=1" in caplog.text
+    assert "Web Search (Firecrawl): fetched 1 jobs from 1 queries, 1 searches" in caplog.text
 
 
 def test_same_posting_across_queries_is_fetched_once(fake_web):
@@ -264,7 +414,7 @@ def test_per_run_cap_limits_fetches_and_stops_searching(fake_web):
 
 def test_failing_query_is_skipped_and_others_run(fake_web, caplog):
     fake_web.search_results = {"good": ["https://boards.greenhouse.io/acme/jobs/1"]}
-    fake_web.search_status = {"bad": 500, "limited": 429}
+    fake_web.search_status = {"bad": 500, "limited": 400}
     fake_web.ats = {"https://boards-api.greenhouse.io/v1/boards/acme/jobs/1": _greenhouse_payload("1")}
 
     with caplog.at_level(logging.WARNING):
@@ -274,7 +424,8 @@ def test_failing_query_is_skipped_and_others_run(fake_web, caplog):
     assert "bad" in caplog.text and "limited" in caplog.text
 
 
-def test_out_of_credits_stops_remaining_queries_and_keeps_partial_results(fake_web, caplog):
+def test_firecrawl_402_stops_remaining_queries_and_keeps_partial_results(fake_web, monkeypatch, caplog):
+    monkeypatch.setenv("WEB_SEARCH_BACKEND", "firecrawl")
     fake_web.search_results = {"first": ["https://boards.greenhouse.io/acme/jobs/1"], "third": ["x"]}
     fake_web.search_status = {"second": 402}
     fake_web.ats = {"https://boards-api.greenhouse.io/v1/boards/acme/jobs/1": _greenhouse_payload("1")}
@@ -324,7 +475,11 @@ def test_logs_per_query_stats(fake_web, caplog):
     with caplog.at_level(logging.INFO):
         _run(_ctx(queries=["q"]))
 
-    assert "results=4 resolved=2 known=0 fetched=1 scraped=1 extracted=1 listings=0 listed=0 dropped=1" in caplog.text
+    assert (
+        "results=4 resolved=2 known=0 fetched=1 scraped=1 extracted=1 listings=0 listed=0 dropped=1 searches=1"
+        in caplog.text
+    )
+    assert "Web Search (SerpApi): fetched 2 jobs from 1 queries, 1 searches" in caplog.text
 
 
 def test_known_ats_posting_is_not_fetched_and_leaves_its_run_cap_slot_free(fake_web):
@@ -546,7 +701,7 @@ def test_expanded_board_uses_companies_yaml_entry_and_hints_at_unlisted_ones(fak
 
 
 def test_progress_reaches_total_when_queries_fail_or_stop_early(fake_web):
-    fake_web.search_status = {"bad": 500, "broke": 402}
+    fake_web.search_status = {"bad": 500, "broke": 429}
     calls = []
 
     asyncio.run(WebSearchProvider().fetch_jobs(
@@ -681,22 +836,30 @@ def test_failed_or_postingless_page_drops_only_that_page(fake_web):
     assert [j.job_id for j in jobs] == ["4"]
 
 
-def test_out_of_credits_while_scraping_stops_remaining_queries_and_keeps_jobs(fake_web, caplog):
+def test_scrape_402_turns_scraping_off_but_searches_and_ats_fetches_carry_on(fake_web, caplog):
     fake_web.search_results = {
         "first": ["https://boards.greenhouse.io/acme/jobs/1", _linkedin(1), _linkedin(2)],
-        "second": [_linkedin(3)],
+        "second": [_linkedin(3), "https://boards.greenhouse.io/acme/jobs/2", "https://jobs.ashbyhq.com/acme"],
     }
-    fake_web.ats = {"https://boards-api.greenhouse.io/v1/boards/acme/jobs/1": _greenhouse_payload("1")}
-    fake_web.pages = {_linkedin(1): _posting_page()}
+    fake_web.ats = {
+        f"https://boards-api.greenhouse.io/v1/boards/acme/jobs/{i}": _greenhouse_payload(str(i)) for i in (1, 2)
+    }
+    fake_web.boards = {("ashby", "acme"): ["9"]}
+    fake_web.pages = {_linkedin(1): _posting_page(), _linkedin(3): _posting_page()}
     fake_web.scrape_status = {_linkedin(2): 402}
 
     with caplog.at_level(logging.WARNING):
         jobs = _run(_ctx(queries=["first", "second"]))
 
-    assert sorted(j.job_id for j in jobs) == ["1", "1"]
-    assert {j.ats_platform for j in jobs} == {"greenhouse", "linkedin"}
-    assert [b["query"] for b in fake_web.search_bodies] == ["first"]
-    assert "credits" in caplog.text.lower()
+    assert sorted((j.ats_platform, j.job_id) for j in jobs) == [
+        ("ashby", "9"),
+        ("greenhouse", "1"),
+        ("greenhouse", "2"),
+        ("linkedin", "1"),
+    ]
+    assert [b["query"] for b in fake_web.search_bodies] == ["first", "second"]
+    assert _linkedin(3) not in fake_web.scraped_urls
+    assert "scraping" in caplog.text.lower() and "credits" in caplog.text.lower()
 
 
 def test_json_ld_in_a_graph_with_salary_and_remote_location(fake_web):
