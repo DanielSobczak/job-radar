@@ -163,39 +163,62 @@ def find_duplicate_groups(
     return result
 
 
+@dataclass
+class CollapseResult:
+    candidates: list[CandidateJob]
+    among_candidates: int = 0
+    among_saved: int = 0
+
+
 def collapse_candidates(
     candidates: list[CandidateJob],
     store: Any,
     keywords_config: dict[str, Any],
-) -> tuple[list[CandidateJob], int]:
-    """Mark Duplicate Postings among a Run's candidates; return (candidates to score, count)."""
-    if len(candidates) < 2:
-        return candidates, 0
+) -> CollapseResult:
+    """Mark Duplicate Postings among a Run's candidates and saved postings.
 
-    info = store.get_duplicate_member_info([c.db_id for c in candidates])
-    members = []
+    Returns the candidates still to score. Saved copies are collapsed even when there
+    are no candidates.
+    """
+    info = store.get_duplicate_member_info([c.db_id for c in candidates]) if candidates else {}
+    members: dict[int, Member] = {}
+    for row in store.get_saved_group_members({(c.ats_platform, c.company_slug) for c in candidates}):
+        members[row["id"]] = Member(
+            id=row["id"],
+            ats_platform=row["ats_platform"],
+            company_slug=row["company_slug"],
+            title=row["title"],
+            location=row["location"] or "",
+            description=row["description"] or "",
+            first_seen_at=row["first_seen_at"] or "",
+            fit_score=row["fit_score"],
+            protected=bool(row["protected"]),
+            dismissable=row["status"] in ("new", "scored") and not row["protected"],
+        )
     for c in candidates:
-        row = info.get(c.db_id, {})
-        protected = bool(row.get("protected"))
-        members.append(
-            Member(
-                id=c.db_id,
-                ats_platform=c.ats_platform,
-                company_slug=c.company_slug,
-                title=c.title,
-                location=c.location,
-                description=c.description,
-                first_seen_at=c.first_seen_at,
-                fit_score=row.get("fit_score"),
-                protected=protected,
-                dismissable=not protected,
-            )
+        protected = bool(info.get(c.db_id, {}).get("protected"))
+        members[c.db_id] = Member(
+            id=c.db_id,
+            ats_platform=c.ats_platform,
+            company_slug=c.company_slug,
+            title=c.title,
+            location=c.location,
+            description=c.description,
+            first_seen_at=c.first_seen_at,
+            fit_score=info.get(c.db_id, {}).get("fit_score"),
+            protected=protected,
+            dismissable=not protected,
         )
 
+    if len(members) < 2:
+        return CollapseResult(candidates)
+
+    candidate_ids = {c.db_id for c in candidates}
     dismissed_ids: set[int] = set()
-    for group in find_duplicate_groups(members, keywords_config):
-        store.mark_duplicate_postings(group.primary.id, [m.id for m in group.duplicates])
-        dismissed_ids.update(m.id for m in group.duplicates)
+    for group in find_duplicate_groups(members.values(), keywords_config):
+        if store.mark_duplicate_postings(group.primary.id, [m.id for m in group.duplicates]):
+            dismissed_ids.update(m.id for m in group.duplicates)
 
     remaining = [c for c in candidates if c.db_id not in dismissed_ids]
-    return remaining, len(dismissed_ids)
+    among_candidates = len(dismissed_ids & candidate_ids)
+    return CollapseResult(remaining, among_candidates, len(dismissed_ids) - among_candidates)
