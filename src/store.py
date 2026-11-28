@@ -278,6 +278,7 @@ class Store:
                 ("next_step_date", "TEXT"),
                 ("source", "TEXT DEFAULT 'pipeline'"),
                 ("collection_provider", "TEXT"),
+                ("duplicate_of", "INTEGER"),
             ]:
                 if col in existing_columns:
                     continue
@@ -514,6 +515,7 @@ class Store:
                    )"""
             )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_application_status ON jobs(application_status)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_duplicate_of ON jobs(duplicate_of)")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_app_events_job_time ON application_events(job_id, occurred_at, sort_order, id)"
             )
@@ -1722,6 +1724,57 @@ class Store:
             logger.info("Bulk updated %d dismissal reasons", count)
         return count
 
+    # A tracked posting (application status or timeline events) or a manual import.
+    _PROTECTED_SQL = (
+        "(application_status IS NOT NULL OR COALESCE(source, 'pipeline') != 'pipeline' "
+        "OR EXISTS (SELECT 1 FROM application_events ev WHERE ev.job_id = jobs.id))"
+    )
+
+    def get_duplicate_member_info(self, db_ids: list[int]) -> dict[int, dict]:
+        """Fit score and protection (tracked or manual) for postings taking part in grouping."""
+        info: dict[int, dict] = {}
+        with self._connect() as conn:
+            for start in range(0, len(db_ids), 900):
+                chunk = db_ids[start:start + 900]
+                placeholders = ",".join("?" for _ in chunk)
+                rows = conn.execute(
+                    f"""SELECT id, fit_score, {self._PROTECTED_SQL} AS protected
+                        FROM jobs WHERE id IN ({placeholders})""",
+                    chunk,
+                ).fetchall()
+                for row in rows:
+                    info[row["id"]] = {
+                        "fit_score": row["fit_score"],
+                        "protected": bool(row["protected"]),
+                    }
+        return info
+
+    def mark_duplicate_postings(self, primary_id: int, duplicate_ids: list[int]) -> int:
+        """Dismiss untracked pipeline postings as Duplicate Postings of a Primary, in one transaction."""
+        if not duplicate_ids:
+            return 0
+        total = 0
+        with self._connect() as conn:
+            for start in range(0, len(duplicate_ids), 900):
+                chunk = duplicate_ids[start:start + 900]
+                placeholders = ",".join("?" for _ in chunk)
+                cursor = conn.execute(
+                    f"""UPDATE jobs
+                        SET status = 'dismissed',
+                            dismissal_reason = 'Duplicate Posting',
+                            duplicate_of = ?
+                        WHERE id IN ({placeholders})
+                          AND id != ?
+                          AND status IN ('new', 'scored')
+                          AND NOT {self._PROTECTED_SQL}""",
+                    [primary_id, *chunk, primary_id],
+                )
+                total += cursor.rowcount
+        if total:
+            self.set_metadata("last_job_status_change_at", datetime.utcnow().isoformat())
+            logger.info("Marked %d Duplicate Postings of job %d", total, primary_id)
+        return total
+
     def archive_stale_jobs(
         self,
         stale_days: int = 14,
@@ -2629,6 +2682,7 @@ class Store:
     def delete_job(self, db_id: int) -> bool:
         """Hard-delete a job row and any dependent tracker events."""
         with self._connect() as conn:
+            conn.execute("UPDATE jobs SET duplicate_of = NULL WHERE duplicate_of = ?", (db_id,))
             cursor = conn.execute("DELETE FROM jobs WHERE id = ?", (db_id,))
         if cursor.rowcount > 0:
             self.set_metadata("last_job_status_change_at", datetime.utcnow().isoformat())
