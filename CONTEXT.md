@@ -33,8 +33,12 @@ A plain search string a **Profile** lists for finding postings on the open web, 
 _Avoid_: search term, keyword, search
 
 **Search Backend**:
-The service that runs a **Profile**'s **Search Queries** and returns result links, such as SerpApi or Firecrawl. One Search Backend is active at a time. Scraping the pages it finds is not part of it.
+The service that runs a **Profile**'s **Search Queries** and returns **Search Results**, such as SerpApi or Firecrawl. One Search Backend is active at a time. Scraping the pages it finds is not part of it.
 _Avoid_: search provider, search engine, search API
+
+**Search Result**:
+One hit a **Search Backend** returns for a **Search Query**: its link, title, snippet and rank.
+_Avoid_: hit, organic result, link
 
 **Run**:
 One pass over a **Profile** that collects postings from its **Job Providers**, pre-filters them, and scores the new candidates with the AI model.
