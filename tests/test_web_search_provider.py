@@ -3,6 +3,7 @@ import json
 import logging
 import re
 from pathlib import Path
+from urllib.parse import quote_plus
 
 import httpx
 import pytest
@@ -52,6 +53,7 @@ class FakeWeb:
     """Routes httpx requests: SerpApi and Firecrawl search by query, ATS APIs by URL.
 
     SerpApi answers 10 organic results per `start` offset from search_results[query].
+    result_details[url] overrides a result's fields, such as its title and snippet.
     """
 
     def __init__(self, search_results=None, search_status=None, ats=None):
@@ -71,6 +73,7 @@ class FakeWeb:
         self.event_log: list[tuple[str, object]] = []
         self.scrape_bodies: list[dict] = []
         self.ats_requests: list[str] = []
+        self.result_details: dict[str, dict[str, str]] = {}
 
     @property
     def scraped_urls(self) -> list[str]:
@@ -90,17 +93,21 @@ class FakeWeb:
             )
             return httpx.Response(status, json={"error": error})
         links = self.search_results.get(query, [])[start : start + 10]
+        metadata = {"status": "Success", "google_url": _google_url(query, params.get("tbs"), start)}
         if not links:
             return httpx.Response(
                 200,
                 json={
-                    "search_metadata": {"status": "Success"},
+                    "search_metadata": metadata,
                     "search_information": {"organic_results_state": "Fully empty"},
                     "error": SERPAPI_NO_RESULTS,
                 },
             )
-        organic = [{"position": start + i + 1, "title": "t", "link": u} for i, u in enumerate(links)]
-        return httpx.Response(200, json={"search_metadata": {"status": "Success"}, "organic_results": organic})
+        organic = [
+            {"position": start + i + 1, "title": "t", "link": u, **self.result_details.get(u, {})}
+            for i, u in enumerate(links)
+        ]
+        return httpx.Response(200, json={"search_metadata": metadata, "organic_results": organic})
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
@@ -115,7 +122,10 @@ class FakeWeb:
             status = self.search_status.get(query)
             if status:
                 return httpx.Response(status, json={"success": False, "error": "nope"})
-            web = [{"url": u, "title": "t", "description": "d"} for u in self.search_results.get(query, [])]
+            web = [
+                {"url": u, "title": "t", "description": "d", **self.result_details.get(u, {})}
+                for u in self.search_results.get(query, [])
+            ]
             return httpx.Response(200, json={"success": True, "data": {"web": web}})
 
         if url == FIRECRAWL_SCRAPE_URL:
@@ -137,6 +147,10 @@ class FakeWeb:
             if url.startswith(prefix):
                 return httpx.Response(200, json=payload)
         return httpx.Response(404, json={})
+
+
+def _google_url(query: str, tbs: str | None, start: int) -> str:
+    return f"https://www.google.com/search?q={quote_plus(query)}&tbs={tbs}&start={start}"
 
 
 @pytest.fixture
@@ -1290,3 +1304,112 @@ def test_scraping_unavailable_reason_follows_the_firecrawl_key_whichever_backend
     assert provider.scraping_unavailable_reason() == "Set FIRECRAWL_API_KEY"
     monkeypatch.setenv("FIRECRAWL_API_KEY", "fc")
     assert provider.scraping_unavailable_reason() is None
+
+
+def _result_log(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.getMessage().startswith("Web Search result")]
+
+
+def test_result_log_shows_each_serpapi_result_under_a_page_header(fake_web, monkeypatch, caplog):
+    monkeypatch.setenv("WEB_SEARCH_LOG_RESULTS", "on")
+    fake_web.search_results = {"staff engineer": [_gh(1), _gh(2)]}
+    fake_web.result_details = {
+        _gh(1): {"title": "Staff Engineer | Acme", "snippet": "Acme is hiring a Staff Engineer."},
+        _gh(2): {"title": "Platform Lead", "snippet": "Lead the platform\nteam."},
+    }
+
+    with caplog.at_level(logging.INFO):
+        _run(_ctx(queries=["staff engineer"]))
+
+    assert _result_log(caplog) == [
+        "Web Search results: SerpApi query='staff engineer' recency=week page=1 (2 results) "
+        "google_url=https://www.google.com/search?q=staff+engineer&tbs=qdr:w&start=0",
+        "Web Search result: query='staff engineer' #1 'Staff Engineer | Acme' | "
+        "https://boards.greenhouse.io/acme/jobs/1 | 'Acme is hiring a Staff Engineer.'",
+        "Web Search result: query='staff engineer' #2 'Platform Lead' | "
+        "https://boards.greenhouse.io/acme/jobs/2 | 'Lead the platform\\nteam.'",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("flag", "logged"),
+    [
+        (None, False),
+        ("", False),
+        ("off", False),
+        ("0", False),
+        ("false", False),
+        ("no", False),
+        ("on", True),
+        (" ON ", True),
+        ("1", True),
+        ("true", True),
+        ("Yes", True),
+    ],
+)
+def test_result_log_is_off_unless_the_flag_turns_it_on(fake_web, monkeypatch, caplog, flag, logged):
+    if flag is None:
+        monkeypatch.delenv("WEB_SEARCH_LOG_RESULTS", raising=False)
+    else:
+        monkeypatch.setenv("WEB_SEARCH_LOG_RESULTS", flag)
+    fake_web.search_results = {"q": [_gh(1)]}
+
+    with caplog.at_level(logging.INFO):
+        _run(_ctx(queries=["q"]))
+
+    assert bool(_result_log(caplog)) is logged
+
+
+def test_result_log_ranks_results_across_pages_and_names_what_the_limit_cut(fake_web, monkeypatch, caplog):
+    monkeypatch.setenv("WEB_SEARCH_LOG_RESULTS", "on")
+    fake_web.search_results = {"q": [_gh(i) for i in range(1, 31)]}
+
+    with caplog.at_level(logging.INFO):
+        _run(_ctx(queries=["q"], max_results_per_query=25, max_results_per_run=100))
+
+    lines = _result_log(caplog)
+    assert [line for line in lines if line.startswith("Web Search results:")] == [
+        "Web Search results: SerpApi query='q' recency=week page=1 (10 results) "
+        "google_url=https://www.google.com/search?q=q&tbs=qdr:w&start=0",
+        "Web Search results: SerpApi query='q' recency=week page=2 (10 results) "
+        "google_url=https://www.google.com/search?q=q&tbs=qdr:w&start=10",
+        "Web Search results: SerpApi query='q' recency=week page=3 (5 results; max_results_per_query cut 5) "
+        "google_url=https://www.google.com/search?q=q&tbs=qdr:w&start=20",
+    ]
+    ranks = [int(line.split(" #")[1].split(" ")[0]) for line in lines if line.startswith("Web Search result:")]
+    assert ranks == list(range(1, 26))
+    assert lines[-1] == "Web Search result: query='q' #25 't' | https://boards.greenhouse.io/acme/jobs/25 | ''"
+
+
+def test_result_log_shows_an_empty_page_but_not_a_failed_search(fake_web, monkeypatch, caplog):
+    monkeypatch.setenv("WEB_SEARCH_LOG_RESULTS", "on")
+    fake_web.search_results = {"empty": [], "broken": [_gh(1)]}
+    fake_web.search_status = {"broken": 500}
+
+    with caplog.at_level(logging.INFO):
+        _run(_ctx(queries=["empty", "broken"]))
+
+    assert _result_log(caplog) == [
+        "Web Search results: SerpApi query='empty' recency=week page=1 (0 results) "
+        "google_url=https://www.google.com/search?q=empty&tbs=qdr:w&start=0",
+    ]
+
+
+def test_result_log_shows_firecrawl_results_without_a_google_url(fake_web, monkeypatch, caplog):
+    monkeypatch.setenv("WEB_SEARCH_BACKEND", "firecrawl")
+    monkeypatch.setenv("WEB_SEARCH_LOG_RESULTS", "on")
+    goto = "https://www.google.com/goto?url=https://boards.greenhouse.io/acme/jobs/2"
+    fake_web.search_results = {"q": [_gh(1), goto]}
+    fake_web.result_details = {
+        _gh(1): {"title": "Staff Engineer", "description": "Acme is hiring."},
+        goto: {"title": None, "description": None},
+    }
+
+    with caplog.at_level(logging.INFO):
+        _run(_ctx(queries=["q"], recency="month"))
+
+    assert _result_log(caplog) == [
+        "Web Search results: Firecrawl query='q' recency=month page=1 (2 results)",
+        "Web Search result: query='q' #1 'Staff Engineer' | https://boards.greenhouse.io/acme/jobs/1 | 'Acme is hiring.'",
+        f"Web Search result: query='q' #2 '' | {goto} | ''",
+    ]
