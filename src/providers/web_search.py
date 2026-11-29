@@ -34,6 +34,7 @@ from src.providers.search_backends import (
     SearchBackend,
     SearchError,
     SearchOutOfCredits,
+    SearchPage,
     active_backend,
     selected_backend,
 )
@@ -53,6 +54,8 @@ logger = logging.getLogger(__name__)
 
 FIRECRAWL_SCRAPE_URL = "https://api.firecrawl.dev/v2/scrape"
 SCRAPE_KEY_ENV = "FIRECRAWL_API_KEY"
+LOG_RESULTS_ENV = "WEB_SEARCH_LOG_RESULTS"
+LOG_RESULTS_ON = {"on", "1", "true", "yes"}
 
 MAX_RESULTS_PER_QUERY = 100
 DEFAULT_RECENCY = "week"
@@ -120,6 +123,36 @@ def runtime_settings(config: dict[str, Any]) -> RuntimeSettings:
     # 0 turns expansion of listing pages off.
     listings_per_run = _non_negative_int(settings.get("max_listings_per_run"), DEFAULT_MAX_LISTINGS_PER_RUN)
     return RuntimeSettings(queries, recency, per_query, per_run, scrapes_per_run, listings_per_run)
+
+
+def _log_results_enabled() -> bool:
+    return os.getenv(LOG_RESULTS_ENV, "").strip().lower() in LOG_RESULTS_ON
+
+
+def _log_search_page(backend: SearchBackend, query: str, recency: str, number: int, page: SearchPage) -> None:
+    """Log a page's Search Results as the Search Backend returned them, to compare with Google by hand."""
+    count = f"{len(page.results)} results"
+    if page.trimmed:
+        count += f"; max_results_per_query cut {page.trimmed}"
+    google_url = f" google_url={page.google_url}" if page.google_url else ""
+    logger.info(
+        "Web Search results: %s query=%r recency=%s page=%d (%s)%s",
+        backend.display_name,
+        query,
+        recency,
+        number,
+        count,
+        google_url,
+    )
+    for result in page.results:
+        logger.info(
+            "Web Search result: query=%r #%d %r | %s | %r",
+            query,
+            result.position,
+            result.title,
+            result.url,
+            result.snippet,
+        )
 
 
 def _is_single_posting(ref: ResolvedJobRef) -> bool:
@@ -324,6 +357,7 @@ class WebSearchProvider:
             logger.info("Web Search: no Search Queries in providers.web_search.queries; skipping")
             return []
 
+        log_results = _log_results_enabled()
         # Scraping always goes through Firecrawl, whichever Search Backend is active.
         scrape_key = os.getenv(SCRAPE_KEY_ENV)
         scraping = bool(scrape_key)
@@ -499,10 +533,12 @@ class WebSearchProvider:
                     out_of_credits: str | None = None
                     search_pages = backend.search(client, api_key, query, settings.recency, settings.per_query)
                     try:
-                        async for urls in search_pages:
+                        async for page in search_pages:
                             # Only requests that came back with a page count; a 429, 5xx or timeout doesn't.
                             stats.searches += 1
-                            await handle_result_page(urls, stats)
+                            if log_results:
+                                _log_search_page(backend, query, settings.recency, stats.searches, page)
+                            await handle_result_page([result.url for result in page.results], stats)
                             # The next page is only worth a search while some run cap has room.
                             if caps_reached():
                                 break

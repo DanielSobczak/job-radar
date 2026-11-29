@@ -1,9 +1,9 @@
-"""Search Backends: the services that run a Profile's Search Queries and return result links.
+"""Search Backends: the services that run a Profile's Search Queries and return Search Results.
 
 One thin in-repo adapter per Search Backend, following the same approach as ADR-0001 (the in-repo
 adapter for LLM Providers): plain httpx, no SDK.
-A Search Backend hands back a Search Query's links one page at a time, so the caller can handle a
-page before paying for the next one.
+A Search Backend hands back a Search Query's Search Results one page at a time, so the caller can
+handle a page before paying for the next one.
 
 SerpApi takes its key as a query parameter, and httpx error messages and request logs include the
 URL. Nothing here raises or logs a URL: failures surface as SearchError with a safe message, and a
@@ -16,6 +16,7 @@ import logging
 import os
 import re
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 import httpx
@@ -33,6 +34,25 @@ FIRECRAWL_REQUEST_TIMEOUT = 30
 FIRECRAWL_OUT_OF_CREDITS_STATUS = 402  # shared with web_search.py's scrape calls
 
 SERPAPI_OUT_OF_SEARCHES_STATUS = 429
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    """One hit a Search Backend returned for a Search Query. A missing title or snippet is ""."""
+
+    url: str
+    title: str
+    snippet: str
+    position: int  # rank within the Search Query, counted from 1 across its pages
+
+
+@dataclass(frozen=True)
+class SearchPage:
+    """One page of a Search Query's Search Results, in result order."""
+
+    results: list[SearchResult]
+    google_url: str | None = None  # the Google search SerpApi ran for this page
+    trimmed: int = 0  # results the query's limit cut from the end of this page
 
 
 class SearchOutOfCredits(Exception):
@@ -67,6 +87,10 @@ def _json(response: httpx.Response) -> Any:
         raise SearchError("response was not valid JSON") from None
 
 
+def _text(value: Any) -> str:
+    return value if isinstance(value, str) else ""
+
+
 class SearchBackend(Protocol):
     """What the Web Search provider needs from a Search Backend."""
 
@@ -76,7 +100,7 @@ class SearchBackend(Protocol):
 
     def search(
         self, client: httpx.AsyncClient, api_key: str, query: str, recency: str, limit: int
-    ) -> AsyncIterator[list[str]]: ...
+    ) -> AsyncIterator[SearchPage]: ...
 
 
 class SerpApiBackend:
@@ -86,26 +110,26 @@ class SerpApiBackend:
 
     async def search(
         self, client: httpx.AsyncClient, api_key: str, query: str, recency: str, limit: int
-    ) -> AsyncIterator[list[str]]:
-        """Yield the query's organic links, one page per request, at most `limit` links in all.
+    ) -> AsyncIterator[SearchPage]:
+        """Yield the query's organic results, one page per request, at most `limit` results in all.
 
-        Paging stops after a short page (fewer than 10 links) or once `limit` links were yielded;
+        Paging stops after a short page (fewer than 10 results) or once `limit` results were yielded;
         the caller stops earlier by not asking for the next page.
         """
         returned = 0
         start = 0
         while returned < limit:
             page = await self._page(client, api_key, query, recency, start)
-            page = page[: limit - returned]
-            yield page
-            returned += len(page)
-            if len(page) < SERPAPI_PAGE_SIZE:
+            results = page.results[: limit - returned]
+            yield SearchPage(results, page.google_url, trimmed=len(page.results) - len(results))
+            returned += len(results)
+            if len(results) < SERPAPI_PAGE_SIZE:
                 return
             start += SERPAPI_PAGE_SIZE
 
     async def _page(
         self, client: httpx.AsyncClient, api_key: str, query: str, recency: str, start: int
-    ) -> list[str]:
+    ) -> SearchPage:
         response = await _request(
             client,
             "GET",
@@ -127,15 +151,21 @@ class SerpApiBackend:
         payload = _json(response)
         if not isinstance(payload, dict):
             raise SearchError("unexpected response")
+        metadata = payload.get("search_metadata")
+        google_url = (_text(metadata.get("google_url")) if isinstance(metadata, dict) else "") or None
         error = payload.get("error")
         if isinstance(error, str) and error.strip():
             if error.strip() == SERPAPI_NO_RESULTS_ERROR:
-                return []
+                return SearchPage([], google_url)
             raise SearchError(error.strip())
-        results = payload.get("organic_results")
-        if not isinstance(results, list):
-            return []
-        return [str(item["link"]) for item in results if isinstance(item, dict) and item.get("link")]
+        organic = payload.get("organic_results")
+        organic = organic if isinstance(organic, list) else []
+        items = [item for item in organic if isinstance(item, dict) and item.get("link")]
+        results = [
+            SearchResult(str(item["link"]), _text(item.get("title")), _text(item.get("snippet")), start + index)
+            for index, item in enumerate(items, start=1)
+        ]
+        return SearchPage(results, google_url)
 
 
 class FirecrawlBackend:
@@ -145,8 +175,8 @@ class FirecrawlBackend:
 
     async def search(
         self, client: httpx.AsyncClient, api_key: str, query: str, recency: str, limit: int
-    ) -> AsyncIterator[list[str]]:
-        """Yield all of the query's links as a single page (one request, `limit` set)."""
+    ) -> AsyncIterator[SearchPage]:
+        """Yield all of the query's results as a single page (one request, `limit` set)."""
         response = await _request(
             client,
             "POST",
@@ -159,15 +189,19 @@ class FirecrawlBackend:
             raise SearchOutOfCredits(_error_text(response))
         if response.status_code >= 400:
             raise SearchError(f"HTTP {response.status_code}: {_error_text(response)}")
-        yield _result_urls(_json(response))
+        yield SearchPage(_firecrawl_results(_json(response)))
 
 
-def _result_urls(payload: Any) -> list[str]:
+def _firecrawl_results(payload: Any) -> list[SearchResult]:
     data = payload.get("data") if isinstance(payload, dict) else None
     items = data.get("web") if isinstance(data, dict) else data
     if not isinstance(items, list):
         return []
-    return [str(item["url"]) for item in items if isinstance(item, dict) and item.get("url")]
+    hits = [item for item in items if isinstance(item, dict) and item.get("url")]
+    return [
+        SearchResult(str(item["url"]), _text(item.get("title")), _text(item.get("description")), position)
+        for position, item in enumerate(hits, start=1)
+    ]
 
 
 BACKENDS: dict[str, SearchBackend] = {backend.name: backend for backend in (SerpApiBackend(), FirecrawlBackend())}

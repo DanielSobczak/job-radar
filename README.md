@@ -149,6 +149,7 @@ Job Radar is highly configurable to match your specific career goals.
 | `ADZUNA_APP_KEY` | No | Required only if you enable the Adzuna provider. Adzuna issues this alongside your app ID. |
 | `SERPAPI_API_KEY` | No | Required for the Web Search provider on its default Search Backend. Get one at [serpapi.com](https://serpapi.com/manage-api-key). Every Web Search page costs one SerpApi search. Without it, the Web Search card in the pipeline dialog is disabled. |
 | `WEB_SEARCH_BACKEND` | No | `serpapi` (default) or `firecrawl`. Stay on SerpApi: Firecrawl search has a known issue (docs/PROVIDERS.md). |
+| `WEB_SEARCH_LOG_RESULTS` | No | Set to `on` to log every Search Result Web Search gets (rank, title, link, snippet, and SerpApi's Google URL) to the debug log, to compare with your own Google searches. Off by default. |
 | `FIRECRAWL_API_KEY` | No | Scrapes non-ATS posting pages (LinkedIn, Indeed, careers pages; one credit each). Also runs the search, but only when `WEB_SEARCH_BACKEND=firecrawl`. Get one at [firecrawl.dev](https://www.firecrawl.dev/). |
 
 **Model precedence** (highest first): profile `search_config.yaml` `scoring.model` (scoring only) → Settings page override → env variable above → built-in default for the LLM Provider. API keys are read only from the environment and are never returned by the API.
