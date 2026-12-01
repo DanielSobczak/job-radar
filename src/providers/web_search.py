@@ -64,10 +64,35 @@ DEFAULT_MAX_RESULTS_PER_RUN = 50
 DEFAULT_MAX_SCRAPES_PER_RUN = 10
 DEFAULT_MAX_LISTINGS_PER_RUN = 5
 FETCH_CONCURRENCY = 5
+SCRAPE_RATE_LIMITED_STATUS = 429
+# Firecrawl's scrape limits are per minute, so a rate-limited scrape waits a minute unless told otherwise.
+SCRAPE_RATE_LIMIT_WAIT = 60
+# A longer Retry-After is a limit worth giving up on for this run, not waiting out.
+SCRAPE_RATE_LIMIT_MAX_WAIT = 120
+SCRAPE_RATE_LIMIT_RETRIES = 2
+
+_sleep = asyncio.sleep
 
 
 class _ScrapeOutOfCredits(Exception):
     """Firecrawl refused a scrape (402). Distinct from SearchOutOfCredits, which ends searching."""
+
+
+class _ScrapeRateLimited(Exception):
+    """Firecrawl refused a scrape (429): the account's per-minute scrape limit is spent."""
+
+    def __init__(self, wait: int) -> None:
+        super().__init__(f"rate-limited for {wait}s")
+        self.wait = wait
+
+
+def _retry_after(response: httpx.Response) -> int:
+    """Seconds Firecrawl's Retry-After says to wait, or a minute when it doesn't say."""
+    try:
+        seconds = int(response.headers.get("retry-after", ""))
+    except ValueError:
+        return SCRAPE_RATE_LIMIT_WAIT
+    return seconds if seconds > 0 else SCRAPE_RATE_LIMIT_WAIT
 
 
 def _settings(config: dict[str, Any]) -> dict[str, Any]:
@@ -190,7 +215,10 @@ async def _fetch_one(
 
 
 async def _scrape(client: httpx.AsyncClient, api_key: str, url: str) -> str:
-    """Return the page's raw HTML ("" when the site answered with an error). Raises _ScrapeOutOfCredits or httpx errors."""
+    """Return the page's raw HTML ("" when the site answered with an error).
+
+    Raises _ScrapeOutOfCredits, _ScrapeRateLimited or httpx errors.
+    """
     response = await client.post(
         FIRECRAWL_SCRAPE_URL,
         headers={"Authorization": f"Bearer {api_key}"},
@@ -199,6 +227,8 @@ async def _scrape(client: httpx.AsyncClient, api_key: str, url: str) -> str:
     )
     if response.status_code == FIRECRAWL_OUT_OF_CREDITS_STATUS:
         raise _ScrapeOutOfCredits()
+    if response.status_code == SCRAPE_RATE_LIMITED_STATUS:
+        raise _ScrapeRateLimited(_retry_after(response))
     response.raise_for_status()
     payload = response.json()
     data = payload.get("data") if isinstance(payload, dict) else None
@@ -212,25 +242,77 @@ async def _scrape(client: httpx.AsyncClient, api_key: str, url: str) -> str:
     return html if isinstance(html, str) else ""
 
 
-async def _scrape_one(
-    client: httpx.AsyncClient,
-    semaphore: asyncio.Semaphore,
-    api_key: str,
-    page: PostingPage,
-) -> RawJob | None:
-    """Scrape one posting page. Only _ScrapeOutOfCredits escapes; any other failure drops the page."""
-    async with semaphore:
-        try:
-            html = await _scrape(client, api_key, page.url)
-        except _ScrapeOutOfCredits:
-            raise
-        except Exception as exc:
-            logger.warning("Web Search: scrape failed for %s: %s", page.url, exc)
+class _Scraper:
+    """Scrapes posting pages through Firecrawl for one run.
+
+    A 429 holds every scrape back until Firecrawl's per-minute limit has passed, then the
+    page is tried again. A 402, or a limit that outlasts the retries, stops scraping for
+    the rest of the run.
+    """
+
+    def __init__(self, client: httpx.AsyncClient, api_key: str, semaphore: asyncio.Semaphore) -> None:
+        self._client = client
+        self._api_key = api_key
+        self._semaphore = semaphore
+        self._open = asyncio.Event()
+        self._open.set()
+        self.stopped = False
+
+    async def scrape(self, page: PostingPage) -> RawJob | None:
+        """The page's job; None when the scrape failed, the page has no JobPosting, or scraping stopped."""
+        async with self._semaphore:
+            html = await self._html(page.url)
+        if html is None:
             return None
-    job = raw_job_from_page(page, html)
-    if job is None:
-        logger.info("Web Search: no JobPosting data on %s; dropped", page.url)
-    return job
+        job = raw_job_from_page(page, html)
+        if job is None:
+            logger.info("Web Search: no JobPosting data on %s; dropped", page.url)
+        return job
+
+    async def _html(self, url: str) -> str | None:
+        retries = 0
+        while True:
+            while not self._open.is_set():
+                await self._open.wait()
+            if self.stopped:
+                return None
+            try:
+                return await _scrape(self._client, self._api_key, url)
+            except _ScrapeOutOfCredits:
+                self._stop("Firecrawl out of credits")
+                return None
+            except _ScrapeRateLimited as exc:
+                if exc.wait > SCRAPE_RATE_LIMIT_MAX_WAIT:
+                    self._stop(f"Firecrawl rate-limited scraping for {exc.wait}s")
+                    return None
+                if retries == SCRAPE_RATE_LIMIT_RETRIES:
+                    self._stop(f"Firecrawl still rate-limits scrapes after {retries} retries")
+                    return None
+                retries += 1
+                await self._wait_out(exc.wait)
+            except Exception as exc:
+                logger.warning("Web Search: scrape failed for %s: %s", url, exc)
+                return None
+
+    async def _wait_out(self, seconds: int) -> None:
+        """Hold every scrape back for `seconds`. A 429 that lands during a hold waits for it to end."""
+        if not self._open.is_set():
+            await self._open.wait()
+            return
+        logger.warning("Web Search: Firecrawl rate-limited scraping (429); pausing scrapes for %ds", seconds)
+        self._open.clear()
+        try:
+            await _sleep(seconds)
+        finally:
+            self._open.set()
+
+    def _stop(self, reason: str) -> None:
+        if self.stopped:
+            return
+        self.stopped = True
+        logger.warning(
+            "Web Search: %s; scraping is off for the rest of the run (searches and ATS fetches carry on)", reason
+        )
 
 
 def _company_entry(companies: dict[str, Any], platform: str, slug: str) -> dict[str, Any] | None:
@@ -465,17 +547,12 @@ class WebSearchProvider:
                 if job is not None
             ]
             scrape_results = await asyncio.gather(
-                *(_scrape_one(client, semaphore, scrape_key or "", page) for page in new_posting_pages),
+                *(scraper.scrape(page) for page in new_posting_pages),
                 return_exceptions=True,
             )
             extracted = [job for job in scrape_results if isinstance(job, RawJob)]
-            scrape_out_of_credits = any(isinstance(result, _ScrapeOutOfCredits) for result in scrape_results)
-            if scrape_out_of_credits and scraping:
+            if scraper.stopped:
                 scraping = False
-                logger.warning(
-                    "Web Search: Firecrawl out of credits; scraping is off for the rest of the run "
-                    "(searches and ATS fetches carry on)"
-                )
             productive_pages.update(
                 page.key for page, result in zip(new_posting_pages, scrape_results) if isinstance(result, RawJob)
             )
@@ -504,9 +581,9 @@ class WebSearchProvider:
                 bool(resolved)
                 or cap_rejected
                 or known > 0
-                # Posting pages that scraping couldn't turn into jobs (off, or out of credits) are
-                # on a known site kind, just not one we could read.
-                or (bool(posting_pages) and (scraping_blocked or scrape_out_of_credits))
+                # Posting pages that scraping couldn't turn into jobs (off, out of credits, or
+                # rate-limited) are on a known site kind, just not one we could read.
+                or (bool(posting_pages) and (scraping_blocked or scraper.stopped))
                 or any(page.key in productive_pages for page in posting_pages)
                 or any(board in productive_boards for board in boards)
             )
@@ -516,6 +593,7 @@ class WebSearchProvider:
                 httpx.AsyncClient(verify=certifi.where()) as client,
                 httpx.AsyncClient(verify=certifi.where(), follow_redirects=True) as detect_client,
             ):
+                scraper = _Scraper(client, scrape_key or "", semaphore)
                 for index, query in enumerate(queries, start=1):
                     remaining = len(queries) - index + 1
                     if caps_reached():

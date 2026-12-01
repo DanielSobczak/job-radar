@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from src.models import RawJob
-from src.providers import PROVIDER_REGISTRY, ProviderContext, local_ats
+from src.providers import PROVIDER_REGISTRY, ProviderContext, local_ats, web_search
 from src.providers.web_search import WebSearchProvider
 from src.main import build_parser
 
@@ -67,6 +67,11 @@ class FakeWeb:
         self.board_calls: list[tuple[str, str, str]] = []
         self.pages: dict[str, str] = {}
         self.scrape_status: dict[str, int] = {}
+        # Scrapes Firecrawl allows per minute before answering 429; None is no limit.
+        self.scrape_rate_limit: int | None = None
+        self.scrape_retry_after: str | None = None
+        self.scrapes_this_minute = 0
+        self.sleeps: list[float] = []
         self.search_bodies: list[dict] = []
         self.search_headers: list[httpx.Headers] = []
         self.search_urls: list[str] = []
@@ -78,6 +83,12 @@ class FakeWeb:
     @property
     def scraped_urls(self) -> list[str]:
         return [body["url"] for body in self.scrape_bodies]
+
+    async def sleep(self, seconds: float) -> None:
+        """Stands in for the provider's wait: the minute passes at once and Firecrawl's limit resets."""
+        self.sleeps.append(seconds)
+        self.scrapes_this_minute = 0
+        await asyncio.sleep(0)
 
     def _serpapi(self, request: httpx.Request) -> httpx.Response:
         params = dict(request.url.params)
@@ -132,6 +143,11 @@ class FakeWeb:
             body = json.loads(request.content)
             self.scrape_bodies.append(body)
             page_url = body["url"]
+            if self.scrape_rate_limit is not None:
+                if self.scrapes_this_minute >= self.scrape_rate_limit:
+                    headers = {"Retry-After": self.scrape_retry_after} if self.scrape_retry_after else {}
+                    return httpx.Response(429, headers=headers, json={"success": False, "error": "Rate limit exceeded"})
+                self.scrapes_this_minute += 1
             status = self.scrape_status.get(page_url)
             if status:
                 return httpx.Response(status, json={"success": False, "error": "nope"})
@@ -164,6 +180,7 @@ def fake_web(monkeypatch):
         return real_client(*args, **kwargs)
 
     monkeypatch.setattr(httpx, "AsyncClient", client_factory)
+    monkeypatch.setattr(web_search, "_sleep", web.sleep)
     monkeypatch.setenv("SERPAPI_API_KEY", SERPAPI_TEST_KEY)
     monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-test")
     for platform in local_ats.FETCHERS:
@@ -877,6 +894,86 @@ def test_scrape_402_turns_scraping_off_but_searches_and_ats_fetches_carry_on(fak
     assert [b["query"] for b in fake_web.search_bodies] == ["first", "second"]
     assert _linkedin(3) not in fake_web.scraped_urls
     assert "scraping" in caplog.text.lower() and "credits" in caplog.text.lower()
+
+
+def test_rate_limited_scrapes_wait_out_the_minute_and_still_become_jobs(fake_web, caplog):
+    fake_web.search_results = {"q": [_linkedin(i) for i in (1, 2, 3, 4)]}
+    fake_web.pages = {_linkedin(i): _posting_page(title=f"Role {i}") for i in (1, 2, 3, 4)}
+    fake_web.scrape_rate_limit = 2
+
+    with caplog.at_level(logging.INFO):
+        jobs = _run(_ctx(queries=["q"]))
+
+    assert sorted(j.job_id for j in jobs) == ["1", "2", "3", "4"]
+    # The pages that hit the limit share one wait instead of each waiting on its own.
+    assert fake_web.sleeps == [60]
+    assert "rate-limited" in caplog.text
+    assert "scrape failed" not in caplog.text
+    assert "scraping is off" not in caplog.text
+
+
+def test_rate_limited_scrape_waits_as_long_as_retry_after_says(fake_web):
+    fake_web.search_results = {"q": [_linkedin(1), _linkedin(2)]}
+    fake_web.pages = {_linkedin(i): _posting_page() for i in (1, 2)}
+    fake_web.scrape_rate_limit = 1
+    fake_web.scrape_retry_after = "7"
+
+    jobs = _run(_ctx(queries=["q"]))
+
+    assert sorted(j.job_id for j in jobs) == ["1", "2"]
+    assert fake_web.sleeps == [7]
+
+
+def test_rate_limit_wait_spans_queries_so_later_pages_are_scraped_too(fake_web):
+    fake_web.search_results = {"a": [_linkedin(1), _linkedin(2)], "b": [_linkedin(3), _linkedin(4)]}
+    fake_web.pages = {_linkedin(i): _posting_page() for i in (1, 2, 3, 4)}
+    fake_web.scrape_rate_limit = 3
+
+    jobs = _run(_ctx(queries=["a", "b"]))
+
+    assert sorted(j.job_id for j in jobs) == ["1", "2", "3", "4"]
+    assert fake_web.sleeps == [60]
+
+
+def test_scraping_turns_off_when_firecrawl_keeps_rate_limiting_but_searches_and_ats_fetches_carry_on(
+    fake_web, caplog
+):
+    fake_web.search_results = {
+        "first": ["https://boards.greenhouse.io/acme/jobs/1", _linkedin(1)],
+        "second": [_linkedin(2), "https://boards.greenhouse.io/acme/jobs/2"],
+    }
+    fake_web.ats = {
+        f"https://boards-api.greenhouse.io/v1/boards/acme/jobs/{i}": _greenhouse_payload(str(i)) for i in (1, 2)
+    }
+    fake_web.pages = {_linkedin(i): _posting_page() for i in (1, 2)}
+    fake_web.scrape_rate_limit = 0
+
+    with caplog.at_level(logging.INFO):
+        jobs = _run(_ctx(queries=["first", "second"]))
+
+    assert sorted((j.ats_platform, j.job_id) for j in jobs) == [("greenhouse", "1"), ("greenhouse", "2")]
+    assert [b["query"] for b in fake_web.search_bodies] == ["first", "second"]
+    # One try and two retries, a minute apart, then no more scrapes this run.
+    assert fake_web.scraped_urls == [_linkedin(1)] * 3
+    assert fake_web.sleeps == [60, 60]
+    assert "still rate-limits scrapes" in caplog.text
+    assert "scraping is off for the rest of the run" in caplog.text
+    assert "unsupported site" not in caplog.text
+
+
+def test_rate_limit_longer_than_two_minutes_turns_scraping_off_without_waiting(fake_web, caplog):
+    fake_web.search_results = {"q": [_linkedin(1), _linkedin(2)]}
+    fake_web.pages = {_linkedin(i): _posting_page() for i in (1, 2)}
+    fake_web.scrape_rate_limit = 0
+    fake_web.scrape_retry_after = "3600"
+
+    with caplog.at_level(logging.WARNING):
+        assert _run(_ctx(queries=["q"])) == []
+
+    assert fake_web.sleeps == []
+    assert len(fake_web.scrape_bodies) <= 2
+    assert "3600s" in caplog.text
+    assert "scraping is off for the rest of the run" in caplog.text
 
 
 def test_json_ld_in_a_graph_with_salary_and_remote_location(fake_web):
